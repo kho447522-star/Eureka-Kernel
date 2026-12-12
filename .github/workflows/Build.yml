@@ -60,8 +60,8 @@ jobs:
       - name: Configure BakaSU-DEV
         run: |
           git -C KernelSU fetch --depth 1 origin dev
-          git -C KernelSU checkout d23b055d0a6fe54db21749017880d7249ccfe6f3
-          test "$(git -C KernelSU rev-parse HEAD)" = "d23b055d0a6fe54db21749017880d7249ccfe6f3"
+          git -C KernelSU checkout --detach FETCH_HEAD
+          echo "Building BakaSU commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
