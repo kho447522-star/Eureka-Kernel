@@ -49,11 +49,11 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure BakaSU-DEV v4.2.0-rc3
+      - name: Configure BakaSU-DEV
         run: |
-          git -C KernelSU fetch --depth 1 origin tag v4.2.0-rc3
-          git -C KernelSU checkout v4.2.0-rc3
-          test "$(git -C KernelSU rev-parse HEAD)" = "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb"
+          git -C KernelSU fetch --depth 1 origin dev
+          git -C KernelSU checkout d23b055d0a6fe54db21749017880d7249ccfe6f3
+          test "$(git -C KernelSU rev-parse HEAD)" = "d23b055d0a6fe54db21749017880d7249ccfe6f3"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -61,7 +61,7 @@ jobs:
           if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
             echo "Building without BakaSU"
           else
-            echo "Building with BakaSU-DEV v4.2.0-rc3"
+            echo "Building with BakaSU-DEV"
           fi
 
       - name: Build the kernel
