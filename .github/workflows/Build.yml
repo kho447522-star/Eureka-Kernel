@@ -12,6 +12,14 @@ on:
         type: boolean
         required: false
         default: false
+      device:
+        description: "Build all devices or test A10 only"
+        type: choice
+        options:
+          - all
+          - a10
+        required: true
+        default: all
 
 jobs:
   build:
@@ -20,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [a10, a20, a30, a30s, a40]
+        target: ${{ fromJSON(inputs.device == 'a10' && '["a10"]' || '["a10","a20","a30","a30s","a40"]') }}
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4

@@ -93,11 +93,11 @@ static u32 latest_granting;
 static int context_struct_to_string(struct context *context, char **scontext,
 				    u32 *scontext_len);
 
-void context_struct_compute_av(struct context *scontext,
-			       struct context *tcontext,
-			       u16 tclass,
-			       struct av_decision *avd,
-			       struct extended_perms *xperms);
+static void context_struct_compute_av(struct context *scontext,
+				      struct context *tcontext,
+				      u16 tclass,
+				      struct av_decision *avd,
+				      struct extended_perms *xperms);
 
 struct selinux_mapping {
 	u16 value; /* policy value */
@@ -646,11 +646,11 @@ void services_compute_xperms_drivers(
  * Compute access vectors and extended permissions based on a context
  * structure pair for the permissions in a particular class.
  */
-void context_struct_compute_av(struct context *scontext,
-			       struct context *tcontext,
-			       u16 tclass,
-			       struct av_decision *avd,
-			       struct extended_perms *xperms)
+static void context_struct_compute_av(struct context *scontext,
+				      struct context *tcontext,
+				      u16 tclass,
+				      struct av_decision *avd,
+				      struct extended_perms *xperms)
 {
 	struct constraint_node *constraint;
 	struct role_allow *ra;
