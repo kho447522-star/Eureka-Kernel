@@ -3,4 +3,4 @@
 	url = https://github.com/Roynas-Android-Playground/kernel_packaging_anykernel3
 [submodule "KernelSU"]
 	path = KernelSU
-	url = https://github.com/ReSukiSU/ReSukiSU.git
+	url = https://github.com/Baka-SU/BakaSU.git
