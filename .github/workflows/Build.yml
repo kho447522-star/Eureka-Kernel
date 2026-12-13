@@ -141,16 +141,18 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            Image dtbo.img 2>&1 | tee build-summary.log
+            Image dtbo.img dtb.img 2>&1 | tee build-summary.log
 
           test -f out/arch/arm64/boot/Image
           test -f out/arch/arm64/boot/dtbo.img
+          test -f out/arch/arm64/boot/dtb.img
           cat out/include/generated/utsrelease.h
-          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-SukiSU-Nova-v1.3"' out/include/generated/utsrelease.h
+          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-Android-17"' out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
+          cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb.img
           cd AnyKernel3
-          KSU_SUFFIX=SukiSU-Nova-v1.3
+          KSU_SUFFIX=Android-17
           if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX=no-KSU; fi
           zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
