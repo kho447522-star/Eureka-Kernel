@@ -139,7 +139,7 @@ jobs:
           test -f out/arch/arm64/boot/Image
           test -f out/arch/arm64/boot/dtbo.img
           cat out/include/generated/utsrelease.h
-          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-BakaSU-DEV-4.2.0-rc3"' out/include/generated/utsrelease.h
+          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-BakaSU-4.2.0-v1.1"' out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cd AnyKernel3
