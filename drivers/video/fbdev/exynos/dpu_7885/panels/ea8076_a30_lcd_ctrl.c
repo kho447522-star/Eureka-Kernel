@@ -987,7 +987,10 @@ static int ea8076_probe(struct lcd_info *lcd)
 	lcd->bd->props.brightness = UI_DEFAULT_BRIGHTNESS;
 #if defined(CONFIG_CUSTOM_BACKLIGHT_SYSFS_NODE)
 	lcd->custom_brightness = UI_DEFAULT_BRIGHTNESS;
-	lcd->custom_brightness_enable = 0;
+	lcd->custom_brightness_enable = 1;
+#endif
+#if defined(CONFIG_EXYNOS_DOZE)
+	lcd->alpm.mode = AOD_MODE_ALPM;
 #endif
 
 	lcd->state = PANEL_STATE_RESUMED;

@@ -3777,7 +3777,7 @@ static void cod3035x_jack_det_work(struct work_struct *work)
 	}
 
 	/* Send the jack detect event to the audio framework */
-	if (cod3035x->oneui_version == 3) {
+	if ((cod3035x->oneui_version == 3) || (cod3035x->oneui_version == 0)) {
 		if (jackdet->jack_det && jackdet->mic_det)
 			input_report_switch(cod3035x->input, SW_MICROPHONE_INSERT, 1); /* 4 Pole */
 		else if (jackdet->jack_det)
@@ -3787,7 +3787,7 @@ static void cod3035x_jack_det_work(struct work_struct *work)
 			input_report_switch(cod3035x->input, SW_HEADPHONE_INSERT, 0);
 		}
 		input_sync(cod3035x->input);
-	} else if ((cod3035x->oneui_version == 2) || (cod3035x->oneui_version == 0)) {
+	} else if (cod3035x->oneui_version == 2) {
                 if (jackdet->jack_det && jackdet->mic_det)
 			switch_set_state(&cod3035x->sdev, 1);	/* 4 Pole */
 		else if (jackdet->jack_det)
@@ -3916,7 +3916,7 @@ static void cod3035x_jack_det_work(struct work_struct *work)
 			jackdet->prev_jack_det_status);
 
 		jackdet->prev_jack_det_status = jack_det_status;
-		if (cod3035x->oneui_version == 3)
+		if ((cod3035x->oneui_version == 3) || (cod3035x->oneui_version == 0))
 			send_status_to_audioframework(cod3035x->input, jack_det_status);
 		else if (cod3035x->oneui_version == 2)
 			send_status_to_audioframework_legacy(&(cod3035x->sdev), jack_det_status);
@@ -4293,7 +4293,7 @@ static void cod3035x_jack_report_work(struct work_struct *work)
 		dev_info(cod3035x->dev, "%s current jack_det_status(%d) == prev_jack_det_status(%d)\n",
 				__func__, jackdet->prev_jack_det_status, jack_det_status);
 
-		if (cod3035x->oneui_version == 3)
+		if ((cod3035x->oneui_version == 3) || (cod3035x->oneui_version == 0))
 			send_status_to_audioframework(cod3035x->input, jack_det_status);
 		else if  (cod3035x->oneui_version == 2)
 			send_status_to_audioframework_legacy(&(cod3035x->sdev), jack_det_status);
@@ -4309,13 +4309,13 @@ int cod3035x_jack_mic_register(struct snd_soc_codec *codec)
 	struct device *dev = cod3035x->dev;
 	int i, ret;
 
-	if (cod3035x->oneui_version == 3) {
+	if ((cod3035x->oneui_version == 3) || (cod3035x->oneui_version == 0)) {
 		cod3035x->input = devm_input_allocate_device(dev);
 		if (!cod3035x->input) {
 			dev_err(dev, "Failed to allocate switch input device\n");
 			return -ENOMEM;
 		}
-	} else if ((cod3035x->oneui_version == 2) || (cod3035x->oneui_version == 0)) {
+	} else if (cod3035x->oneui_version == 2) {
 		cod3035x->sdev.name = "h2w";
 
 		ret = switch_dev_register(&cod3035x->sdev);
@@ -4329,20 +4329,15 @@ int cod3035x_jack_mic_register(struct snd_soc_codec *codec)
 		}
 	}
 
-	/* Not handling Headset events for now.Headset event handling
-	 * registered as Input device, causing some conflict with Keyboard Input
-	 * device.So, temporarily not handling Headset event, it will be enabled
-	 * after proper fix.
-	 */
 	cod3035x->input->name = "Codec3035 Headset Events";
-	if (cod3035x->oneui_version == 3)
-		cod3035x->input->phys = dev_name(dev);
-	else if (cod3035x->oneui_version == 2)
+	if (cod3035x->oneui_version == 2)
 		cod3035x->input->phys = dev_name(codec->dev);
+	else
+		cod3035x->input->phys = dev_name(dev);
 
 	cod3035x->input->id.bustype = BUS_I2C;
 
-	if ((cod3035x->oneui_version == 2) || (cod3035x->oneui_version == 0)) {
+	if (cod3035x->oneui_version == 2) {
 		cod3035x->input->evbit[0] = BIT_MASK(EV_KEY);
 		for (i = 0; i < 4; i++)
 			set_bit(cod3035x->jack_buttons_zones[i].code, cod3035x->input->keybit);
@@ -4350,16 +4345,7 @@ int cod3035x_jack_mic_register(struct snd_soc_codec *codec)
 		input_set_drvdata(cod3035x->input, codec);
 	}
 
-	ret = input_register_device(cod3035x->input);
-	if (ret != 0) {
-		cod3035x->input = NULL;
-		if (cod3035x->oneui_version == 3)
-			dev_err(dev, "Failed to register 3035 input device\n");
-		else if (cod3035x->oneui_version == 2)
-			dev_err(codec->dev, "Failed to register 3035 input device\n");
-	}
-
-	if (cod3035x->oneui_version == 3) {
+	if ((cod3035x->oneui_version == 3) || (cod3035x->oneui_version == 0)) {
 		/*
 		 * input_set_capability (dev, type, code)
 		 * @dev : input device
@@ -4370,10 +4356,19 @@ int cod3035x_jack_mic_register(struct snd_soc_codec *codec)
 		input_set_capability(cod3035x->input, EV_SW, SW_HEADPHONE_INSERT);
 		/* 4-Pole event */
 		input_set_capability(cod3035x->input, EV_SW, SW_MICROPHONE_INSERT);
+		cod3035x->input->dev.parent = codec->dev;
+		input_set_drvdata(cod3035x->input, codec);
 		/* Button event */
 		for (i = 0; i < 4; i++)
 			input_set_capability(cod3035x->input, EV_KEY,
 					cod3035x->jack_buttons_zones[i].code);
+	}
+
+	ret = input_register_device(cod3035x->input);
+	if (ret != 0) {
+		cod3035x->input = NULL;
+		dev_err(dev, "Failed to register 3035 input device\n");
+		return ret;
 	}
 
 #ifdef CONFIG_PM
