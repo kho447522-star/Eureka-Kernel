@@ -59,8 +59,8 @@ jobs:
 
       - name: Configure BakaSU-DEV
         run: |
-          git -C KernelSU fetch --depth 1 origin dev
-          git -C KernelSU checkout --detach FETCH_HEAD
+          git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
+          git -C KernelSU checkout -B dev origin/dev
           echo "Building BakaSU commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
