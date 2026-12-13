@@ -1,4 +1,4 @@
-name: Build Eureka kernel - clang 18 + BakaSU UAPI 6
+name: Build Eureka kernel - clang 18 + BakaSU latest
 
 on:
   workflow_dispatch:
@@ -62,8 +62,10 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure BakaSU UAPI 6
+      - name: Configure latest BakaSU
         run: |
+          git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
+          git -C KernelSU checkout -B dev origin/dev
           echo "Building BakaSU commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
@@ -72,8 +74,8 @@ jobs:
           if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
             echo "Building without BakaSU"
           else
-            grep -Fq 'KERNEL_SU_UAPI_VERSION = 6;' KernelSU/uapi/supercall.h
-            echo "Building with BakaSU UAPI 6 for manager compatibility"
+            grep -q 'KERNEL_SU_UAPI_VERSION =' KernelSU/uapi/supercall.h
+            echo "Building with latest BakaSU dev"
           fi
 
       - name: Build the kernel
