@@ -99,18 +99,27 @@ jobs:
 
           make O=out ARCH=arm64 "$DEFCONFIG"
           if [ "$NO_KSU" = "true" ]; then
-            scripts/config --file out/.config -d KSU -d KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK
+            scripts/config --file out/.config \
+              -d KSU \
+              -d KSU_MANUAL_HOOK \
+              -d KSU_TRACEPOINT_HOOK \
+              -d KSU_SUSFS
           else
             scripts/config --file out/.config \
               -e KSU \
               -e KSU_MANUAL_HOOK \
               -d KSU_TRACEPOINT_HOOK \
+              -d KSU_SUSFS \
               -e KSU_MANUAL_HOOK_AUTO_SETUID_HOOK \
               -e KSU_MANUAL_HOOK_AUTO_INITRC_HOOK \
               -e KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           fi
           make O=out ARCH=arm64 olddefconfig
           grep -q '^CONFIG_KSU=y$' out/.config || [ "$NO_KSU" = "true" ]
+          if grep -q '^CONFIG_KSU_SUSFS.*=y$' out/.config; then
+            echo "SUSFS must remain disabled in this build" >&2
+            exit 1
+          fi
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
             LLVM=1 LLVM_IAS=1 \
