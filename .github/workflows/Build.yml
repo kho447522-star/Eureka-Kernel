@@ -13,11 +13,16 @@ on:
         required: false
         default: false
       device:
-        description: "Build all devices or test A10 only"
+        description: "Build all devices or one selected device"
         type: choice
         options:
           - all
           - a10
+          - a20
+          - a20e
+          - a30
+          - a30s
+          - a40
         required: true
         default: all
 
@@ -28,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(inputs.device == 'a10' && '["a10"]' || '["a10","a20","a30","a30s","a40"]') }}
+        target: ${{ fromJSON(inputs.device == 'all' && '["a10","a20","a20e","a30","a30s","a40"]' || format('["{0}"]', inputs.device)) }}
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4
@@ -91,6 +96,7 @@ jobs:
           case "$TARGET" in
             a10) DEFCONFIG=exynos7885-a10_defconfig ;;
             a20) DEFCONFIG=exynos7885-a20_defconfig ;;
+            a20e) DEFCONFIG=exynos7885-a20e_defconfig ;;
             a30) DEFCONFIG=exynos7885-a30_defconfig ;;
             a30s) DEFCONFIG=exynos7885-a30s_defconfig ;;
             a40) DEFCONFIG=exynos7885-a40_defconfig ;;
