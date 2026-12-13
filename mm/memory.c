@@ -1076,12 +1076,6 @@ int copy_page_range(struct mm_struct *dst_mm, struct mm_struct *src_mm,
 	bool is_cow;
 	int ret;
 
-	/*
-	 * MADV_WIPEONFORK provides private, zero-filled mappings in the child.
-	 * Leave the VMA in place but do not copy any PTEs.
-	 */
-	if (vma->vm_flags & VM_WIPEONFORK)
-		return 0;
 
 	/*
 	 * Don't copy ptes where a page fault will fill them correctly.

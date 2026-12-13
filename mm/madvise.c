@@ -83,7 +83,7 @@ static long madvise_behavior(struct vm_area_struct *vma,
 		new_flags &= ~VM_DONTDUMP;
 		break;
 	case MADV_WIPEONFORK:
-		if (vma->vm_flags & VM_SHARED) {
+		if (vma->vm_file || vma->vm_flags & VM_SHARED) {
 			error = -EINVAL;
 			goto out;
 		}
@@ -94,6 +94,9 @@ static long madvise_behavior(struct vm_area_struct *vma,
 		break;
 	case MADV_COLD:
 	case MADV_PAGEOUT:
+	case MADV_POPULATE_READ:
+	case MADV_POPULATE_WRITE:
+	case MADV_DONTNEED_LOCKED:
 		break;
 	case MADV_MERGEABLE:
 	case MADV_UNMERGEABLE:
@@ -423,6 +426,9 @@ madvise_behavior_valid(int behavior)
 	case MADV_KEEPONFORK:
 	case MADV_COLD:
 	case MADV_PAGEOUT:
+	case MADV_POPULATE_READ:
+	case MADV_POPULATE_WRITE:
+	case MADV_DONTNEED_LOCKED:
 		return true;
 
 	default:

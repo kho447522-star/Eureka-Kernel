@@ -58,6 +58,11 @@
 #define MADV_DODUMP	17		/* Clear the MADV_DONTDUMP flag */
 #define MADV_WIPEONFORK	18		/* Zero memory after fork */
 #define MADV_KEEPONFORK	19		/* Undo MADV_WIPEONFORK */
+#define MADV_COLD	20
+#define MADV_PAGEOUT	21
+#define MADV_POPULATE_READ	22
+#define MADV_POPULATE_WRITE	23
+#define MADV_DONTNEED_LOCKED	24
 #define MADV_COLD	20		/* Deactivate these pages */
 #define MADV_PAGEOUT	21		/* Reclaim these pages */
 
