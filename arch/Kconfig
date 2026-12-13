@@ -180,6 +180,9 @@ config HAVE_IOREMAP_PROT
 config HAVE_KPROBES
 	bool
 
+config HAVE_EBPF_JIT
+	bool
+
 config HAVE_KRETPROBES
 	bool
 
