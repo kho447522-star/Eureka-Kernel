@@ -27,55 +27,6 @@ on:
         default: all
 
 jobs:
-  build-bakasu-manager:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out the kernel and BakaSU sources
-        uses: actions/checkout@v4
-        with:
-          repository: kho447522-star/Eureka-Kernel
-          ref: ${{ github.event.inputs.branch }}
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Install Android SDK components
-        run: |
-          SDKMANAGER="$(find \"${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}\" -type f -name sdkmanager | sort | tail -1)"
-          test -n "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
-            "ndk;30.0.16248370"
-
-      - name: Build matching BakaSU mobile manager
-        working-directory: KernelSU/manager
-        run: |
-          chmod +x gradlew
-          ./gradlew ":mobile:assembleRelease" \
-            "-Pcommit=$(git -C ../ rev-parse HEAD)" \
-            "-PKSU_PACKAGE_NAME=com.resukisu.resukisu.dev" \
-            "-PKSU_NAME=BakaSU-DEV" \
-            --no-daemon
-
-      - name: Upload matching BakaSU manager APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Eureka-BakaSU-DEV-manager
-          path: KernelSU/manager/mobile/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
