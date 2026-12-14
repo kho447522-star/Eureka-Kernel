@@ -65,7 +65,9 @@ jobs:
         run: |
           git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
           git -C KernelSU checkout -B dev origin/dev
+          git -C KernelSU fetch --unshallow --tags origin dev
           echo "Building BakaSU DEV commit $(git -C KernelSU rev-parse --short HEAD)"
+          echo "BakaSU tag $(git -C KernelSU describe --abbrev=0 --tags)"
           git -C KernelSU apply ../patches/bakasu-dev-susfs-include.patch
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
