@@ -20,6 +20,8 @@
 #include <linux/workqueue.h>
 #include <linux/fsnotify_backend.h>
 #include <linux/jump_label.h>
+#include <linux/rcupdate.h>
+#include <linux/vmalloc.h>
 #include <linux/version.h> // We need check kernel version.
 #include <linux/security.h>
 #include <linux/susfs.h>
@@ -47,6 +49,240 @@ DEFINE_STATIC_SRCU(susfs_srcu_sus_path_loop);
 static DEFINE_MUTEX(susfs_mutex_lock_sus_path);
 static LIST_HEAD(LH_SUS_PATH_LOOP);
 const struct qstr susfs_fake_qstr_name = QSTR_INIT("..5.u.S", 7); // used to re-test the dcache lookup, make sure you don't have file named like this!!
+
+struct susfs_sus_path_uid_filter_bitmap {
+	struct rcu_head rcu;
+	unsigned long bits[SUSFS_UID_FILTER_BITMAP_LEN];
+};
+
+static struct susfs_sus_path_uid_filter_bitmap __rcu *sus_path_uid_filter_bitmap;
+static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter);
+
+static bool susfs_is_valid_sus_path_app_name(const char *name)
+{
+	const char *p;
+	size_t len = strlen(name);
+
+	if (!len || len > 255 || !strcmp(name, ".") || !strcmp(name, ".."))
+		return false;
+
+	for (p = name; *p; p++) {
+		if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+		    (*p >= '0' && *p <= '9') || *p == '.' || *p == '_')
+			continue;
+		return false;
+	}
+
+	return true;
+}
+
+static int susfs_resolve_sus_path_app_uid(const char *packages, size_t size,
+					  const char *app_name, uid_t *uid)
+{
+	const char *line = packages;
+	const char *end = packages + size;
+	unsigned long value;
+	char uid_string[16];
+	size_t app_len = strlen(app_name);
+
+	while (line < end) {
+		const char *line_end = memchr(line, '\n', end - line);
+		const char *separator;
+		const char *tab;
+		const char *uid_start;
+		const char *uid_end;
+		size_t uid_len;
+
+		if (!line_end)
+			line_end = end;
+		separator = memchr(line, ' ', line_end - line);
+		tab = memchr(line, '\t', line_end - line);
+		if (!separator || (tab && tab < separator))
+			separator = tab;
+		if (!separator || (separator - line != app_len) ||
+		    strncmp(line, app_name, app_len)) {
+			line = line_end + (line_end < end);
+			continue;
+		}
+
+		uid_start = separator + 1;
+		while (uid_start < line_end && (*uid_start == ' ' || *uid_start == '\t'))
+			uid_start++;
+		uid_end = uid_start;
+		while (uid_end < line_end && *uid_end != ' ' && *uid_end != '\t')
+			uid_end++;
+		uid_len = uid_end - uid_start;
+		if (!uid_len || uid_len >= sizeof(uid_string))
+			return -EINVAL;
+
+		memcpy(uid_string, uid_start, uid_len);
+		uid_string[uid_len] = '\0';
+		if (kstrtoul(uid_string, 10, &value))
+			return -EINVAL;
+
+		*uid = value % 100000;
+		return 0;
+	}
+
+	return -ENOENT;
+}
+
+static int susfs_parse_sus_path_uid_filter(char *app_strings,
+					   unsigned long *bits)
+{
+	const struct cred *saved;
+	struct file *file;
+	char *packages = NULL;
+	char *token, *cursor = app_strings;
+	loff_t file_size;
+	ssize_t bytes_read;
+	uid_t uid;
+	int ret = 0;
+
+	if (!ksu_cred)
+		return -EINVAL;
+
+	saved = override_creds(ksu_cred);
+	file = filp_open("/data/system/packages.list", O_RDONLY, 0);
+	if (IS_ERR(file)) {
+		ret = PTR_ERR(file);
+		file = NULL;
+		goto out;
+	}
+
+	file_size = i_size_read(file_inode(file));
+	if (file_size <= 0 || file_size > 4 * 1024 * 1024) {
+		ret = -EFBIG;
+		goto out;
+	}
+
+	packages = vzalloc(file_size + 1);
+	if (!packages) {
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	bytes_read = kernel_read(file, 0, packages, file_size);
+	if (bytes_read < 0) {
+		ret = bytes_read;
+		goto out;
+	}
+	if (bytes_read != file_size) {
+		ret = -EIO;
+		goto out;
+	}
+
+	filp_close(file, NULL);
+	file = NULL;
+	revert_creds(saved);
+	saved = NULL;
+
+	while ((token = strsep(&cursor, ",")) != NULL) {
+		token = strim(token);
+		if (!*token)
+			continue;
+		if (!susfs_is_valid_sus_path_app_name(token)) {
+			ret = -EINVAL;
+			break;
+		}
+
+		ret = susfs_resolve_sus_path_app_uid(packages, file_size,
+						     token, &uid);
+		if (ret == -ENOENT) {
+			SUSFS_LOGI("app '%s' is not installed; skipping uid filter entry\n",
+				   token);
+			ret = 0;
+			continue;
+		}
+		if (ret)
+			break;
+		if (uid < SUSFS_UID_FILTER_MIN_UID ||
+		    uid > SUSFS_UID_FILTER_MAX_UID)
+			continue;
+
+		set_bit(uid - SUSFS_UID_FILTER_MIN_UID, bits);
+	}
+
+out:
+	if (file)
+		filp_close(file, NULL);
+	if (saved)
+		revert_creds(saved);
+	vfree(packages);
+	return ret;
+}
+
+void susfs_set_sus_path_uid_filter(void __user **user_info)
+{
+	struct st_susfs_sus_path_uid_filter *info;
+	struct susfs_sus_path_uid_filter_bitmap *new_bitmap = NULL;
+	struct susfs_sus_path_uid_filter_bitmap *old_bitmap;
+	int err = 0;
+
+	info = vzalloc(sizeof(*info));
+	if (!info) {
+		err = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(info,
+			   (struct st_susfs_sus_path_uid_filter __user *)*user_info,
+			   sizeof(*info))) {
+		err = -EFAULT;
+		goto out;
+	}
+	if (!memchr(info->app_strings, '\0', sizeof(info->app_strings)) ||
+	    !*info->app_strings) {
+		err = -EINVAL;
+		goto out;
+	}
+
+	new_bitmap = kzalloc(sizeof(*new_bitmap), GFP_KERNEL);
+	if (!new_bitmap) {
+		err = -ENOMEM;
+		goto out;
+	}
+	err = susfs_parse_sus_path_uid_filter(info->app_strings,
+					      new_bitmap->bits);
+	if (err)
+		goto out;
+
+	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
+	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap,
+			lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
+	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
+	new_bitmap = NULL;
+	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
+	synchronize_rcu();
+	kfree(old_bitmap);
+
+out:
+	kfree(new_bitmap);
+	if (info)
+		vfree(info);
+	if (copy_to_user(&((struct st_susfs_sus_path_uid_filter __user *)*user_info)->err,
+			 &err, sizeof(err)))
+		err = -EFAULT;
+	if (err)
+		SUSFS_LOGE("CMD_SUSFS_SET_SUS_PATH_UID_FILTER failed: %d\n", err);
+	else
+		SUSFS_LOGI("CMD_SUSFS_SET_SUS_PATH_UID_FILTER completed\n");
+}
+
+static bool susfs_is_uid_allowed_for_sus_path(uid_t uid)
+{
+	struct susfs_sus_path_uid_filter_bitmap *bitmap;
+	bool allowed = false;
+
+	if (uid < SUSFS_UID_FILTER_MIN_UID || uid > SUSFS_UID_FILTER_MAX_UID)
+		return false;
+
+	rcu_read_lock();
+	bitmap = rcu_dereference(sus_path_uid_filter_bitmap);
+	if (bitmap)
+		allowed = test_bit(uid - SUSFS_UID_FILTER_MIN_UID, bitmap->bits);
+	rcu_read_unlock();
+	return allowed;
+}
 
 void susfs_add_sus_path(void __user **user_info) {
 	struct st_susfs_sus_path info = {0};
@@ -189,6 +425,8 @@ bool susfs_is_inode_sus_path(struct inode *inode)
 #endif
 {
 	struct fuse_inode *fi = NULL;
+	uid_t uid = current_uid().val % 100000;
+
 	if (!susfs_is_current_proc_umounted_app()) {
 		return false;
 	}
@@ -204,13 +442,16 @@ bool susfs_is_inode_sus_path(struct inode *inode)
 		}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 		if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_state) &&
-			is_i_uid_not_allowed(i_uid_into_vfsuid(idmap, &fi->inode).val)))
+			is_i_uid_not_allowed(i_uid_into_vfsuid(idmap, &fi->inode).val) &&
+			!susfs_is_uid_allowed_for_sus_path(uid)))
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
 		if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_state) &&
-			is_i_uid_not_allowed(i_uid_into_mnt(i_user_ns(&fi->inode), &fi->inode).val)))
+			is_i_uid_not_allowed(i_uid_into_mnt(i_user_ns(&fi->inode), &fi->inode).val) &&
+			!susfs_is_uid_allowed_for_sus_path(uid)))
 #else
 		if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_state) &&
-			is_i_uid_not_allowed(fi->inode.i_uid.val)))
+			is_i_uid_not_allowed(fi->inode.i_uid.val) &&
+			!susfs_is_uid_allowed_for_sus_path(uid)))
 #endif
 		{
 			SUSFS_LOGI("hiding path with ino '%lu'\n", inode->i_ino);
@@ -220,13 +461,16 @@ bool susfs_is_inode_sus_path(struct inode *inode)
 	}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 	if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &inode->i_state) &&
-		is_i_uid_not_allowed(i_uid_into_vfsuid(idmap, inode).val)))
+		is_i_uid_not_allowed(i_uid_into_vfsuid(idmap, inode).val) &&
+		!susfs_is_uid_allowed_for_sus_path(uid)))
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
 	if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &inode->i_state) &&
-		is_i_uid_not_allowed(i_uid_into_mnt(i_user_ns(inode), inode).val)))
+		is_i_uid_not_allowed(i_uid_into_mnt(i_user_ns(inode), inode).val) &&
+		!susfs_is_uid_allowed_for_sus_path(uid)))
 #else
 	if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &inode->i_state) &&
-		is_i_uid_not_allowed(inode->i_uid.val)))
+		is_i_uid_not_allowed(inode->i_uid.val) &&
+		!susfs_is_uid_allowed_for_sus_path(uid)))
 #endif
 	{
 		SUSFS_LOGI("hiding path with ino '%lu'\n", inode->i_ino);
