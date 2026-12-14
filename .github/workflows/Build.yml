@@ -1,7 +1,7 @@
 name: Build Eureka kernel - clang 18 + SukiSU-Nova
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: 
     inputs:
       branch:
         description: "Branch to build (leave as is)"
