@@ -57,6 +57,8 @@ struct susfs_sus_path_uid_filter_bitmap {
 
 static struct susfs_sus_path_uid_filter_bitmap __rcu *sus_path_uid_filter_bitmap;
 static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter);
+static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter_update);
+static char *susfs_sus_path_app_strings;
 
 static bool susfs_is_valid_sus_path_app_name(const char *name)
 {
@@ -212,11 +214,46 @@ out:
 	return ret;
 }
 
+static int susfs_update_sus_path_uid_filter(char *app_strings)
+{
+	struct susfs_sus_path_uid_filter_bitmap *new_bitmap, *old_bitmap;
+	char *new_app_strings, *old_app_strings;
+	int err;
+
+	new_bitmap = kzalloc(sizeof(*new_bitmap), GFP_KERNEL);
+	if (!new_bitmap)
+		return -ENOMEM;
+
+	new_app_strings = vzalloc(strlen(app_strings) + 1);
+	if (!new_app_strings) {
+		kfree(new_bitmap);
+		return -ENOMEM;
+	}
+	strcpy(new_app_strings, app_strings);
+
+	err = susfs_parse_sus_path_uid_filter(app_strings, new_bitmap->bits);
+	if (err) {
+		kfree(new_bitmap);
+		vfree(new_app_strings);
+		return err;
+	}
+
+	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
+	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap,
+			lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
+	old_app_strings = susfs_sus_path_app_strings;
+	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
+	susfs_sus_path_app_strings = new_app_strings;
+	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
+	synchronize_rcu();
+	kfree(old_bitmap);
+	vfree(old_app_strings);
+	return 0;
+}
+
 void susfs_set_sus_path_uid_filter(void __user **user_info)
 {
 	struct st_susfs_sus_path_uid_filter *info;
-	struct susfs_sus_path_uid_filter_bitmap *new_bitmap = NULL;
-	struct susfs_sus_path_uid_filter_bitmap *old_bitmap;
 	int err = 0;
 
 	info = vzalloc(sizeof(*info));
@@ -236,27 +273,11 @@ void susfs_set_sus_path_uid_filter(void __user **user_info)
 		goto out;
 	}
 
-	new_bitmap = kzalloc(sizeof(*new_bitmap), GFP_KERNEL);
-	if (!new_bitmap) {
-		err = -ENOMEM;
-		goto out;
-	}
-	err = susfs_parse_sus_path_uid_filter(info->app_strings,
-					      new_bitmap->bits);
-	if (err)
-		goto out;
-
-	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
-	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap,
-			lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
-	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
-	new_bitmap = NULL;
-	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
-	synchronize_rcu();
-	kfree(old_bitmap);
+	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter_update);
+	err = susfs_update_sus_path_uid_filter(info->app_strings);
+	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter_update);
 
 out:
-	kfree(new_bitmap);
 	if (info)
 		vfree(info);
 	if (copy_to_user(&((struct st_susfs_sus_path_uid_filter __user *)*user_info)->err,
@@ -266,6 +287,34 @@ out:
 		SUSFS_LOGE("CMD_SUSFS_SET_SUS_PATH_UID_FILTER failed: %d\n", err);
 	else
 		SUSFS_LOGI("CMD_SUSFS_SET_SUS_PATH_UID_FILTER completed\n");
+}
+
+void susfs_parse_sus_path_app_strings(void)
+{
+	char *app_strings = NULL;
+	size_t len;
+	int err = 0;
+
+	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter_update);
+	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
+	if (susfs_sus_path_app_strings) {
+		len = strlen(susfs_sus_path_app_strings) + 1;
+		app_strings = vzalloc(len);
+		if (app_strings)
+			memcpy(app_strings, susfs_sus_path_app_strings, len);
+		else
+			err = -ENOMEM;
+	}
+	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
+
+	if (app_strings) {
+		err = susfs_update_sus_path_uid_filter(app_strings);
+		vfree(app_strings);
+	}
+	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter_update);
+
+	if (err)
+		SUSFS_LOGE("failed to refresh sus path uid filter: %d\n", err);
 }
 
 static bool susfs_is_uid_allowed_for_sus_path(uid_t uid)
@@ -483,6 +532,58 @@ int susfs_get_data_path(struct path *path) {
 	return kern_path("/data", LOOKUP_FOLLOW, path);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+
+static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
+static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 16);
+
+struct susfs_sus_av_rule {
+	struct hlist_node node;
+	u32 s_type;
+	u32 t_type;
+	u32 c_type;
+	u32 orig_avd_allowed;
+};
+
+static u32 susfs_av_rule_hash(u32 s_type, u32 t_type, u32 c_type)
+{
+	u32 hash = s_type ^ rol32(t_type, 13) ^ rol32(c_type, 23);
+
+	hash ^= hash >> 16;
+	hash *= 0x85ebca6b;
+	hash ^= hash >> 13;
+	return hash;
+}
+
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
+				      u32 orig_avd_allowed)
+{
+	struct susfs_sus_av_rule *entry;
+	struct hlist_node *tmp_node;
+	u32 key = susfs_av_rule_hash(s_type, t_type, c_type);
+	int err = 0;
+
+	mutex_lock(&susfs_mutex_lock_sus_avd_allowed_hlist);
+	hash_for_each_possible_safe(SUS_AVD_ALLOWED_HLIST, entry, tmp_node,
+				    node, key) {
+		if (entry->s_type == s_type && entry->t_type == t_type &&
+		    entry->c_type == c_type)
+			goto out;
+	}
+
+	entry = kzalloc(sizeof(*entry), GFP_ATOMIC);
+	if (!entry) {
+		err = -ENOMEM;
+		goto out;
+	}
+	entry->s_type = s_type;
+	entry->t_type = t_type;
+	entry->c_type = c_type;
+	entry->orig_avd_allowed = orig_avd_allowed;
+	hash_add_rcu(SUS_AVD_ALLOWED_HLIST, &entry->node, key);
+out:
+	mutex_unlock(&susfs_mutex_lock_sus_avd_allowed_hlist);
+	return err;
+}
 
 /* sus_mount */
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT

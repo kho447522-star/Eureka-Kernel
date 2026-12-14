@@ -348,8 +348,6 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
 #if defined(CONFIG_KSU) && defined(CONFIG_KSU_SUSFS)
 extern int ksu_handle_faccessat(int *dfd, struct filename **filename,
 				int *mode, int *flags);
-int filename_lookup(int dfd, struct filename *name, unsigned int flags,
-		    struct path *path, struct path *root);
 #elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
 extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
 			 int *flags);

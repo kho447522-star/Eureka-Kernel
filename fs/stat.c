@@ -128,8 +128,6 @@ EXPORT_SYMBOL(vfs_fstat);
 #if defined(CONFIG_KSU) && defined(CONFIG_KSU_SUSFS)
 extern int ksu_handle_stat(int *dfd, struct filename **filename,
 			   int *flags);
-int filename_lookup(int dfd, struct filename *name, unsigned int flags,
-		    struct path *path, struct path *root);
 #elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
 extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
 #endif
@@ -379,7 +377,8 @@ SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 	if (!error)
 		error = cp_new_stat(&stat, statbuf);
 
-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+	!defined(CONFIG_KSU_SUSFS)
 	extern void ksu_handle_newfstat_ret(unsigned int *fd,
 					    struct stat __user **statbuf_ptr);
 	ksu_handle_newfstat_ret(&fd, &statbuf);
@@ -503,7 +502,8 @@ SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
 	if (!error)
 		error = cp_new_stat64(&stat, statbuf);
 
-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+	!defined(CONFIG_KSU_SUSFS)
 	extern void ksu_handle_fstat64_ret(unsigned long *fd,
 					   struct stat64 __user **statbuf_ptr);
 	ksu_handle_fstat64_ret(&fd, &statbuf);
