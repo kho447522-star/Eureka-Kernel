@@ -137,19 +137,6 @@ static long do_sys_truncate(const char __user *pathname, loff_t length)
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
 	struct path path;
 	int error;
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	struct filename* fname;
-	int status;
-
-	fname = getname_safe(pathname);
-	status = susfs_sus_path_by_filename(fname, &error, SYSCALL_FAMILY_ALL_ENOENT);
-	putname_safe(fname);
-
-	if (status) {
-		return error;
-	}
-#endif
-
 	if (length < 0)	/* sorry, but loff_t says... */
 		return -EINVAL;
 
@@ -358,7 +345,12 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
 	return error;
 }
 
-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
+#if defined(CONFIG_KSU) && defined(CONFIG_KSU_SUSFS)
+extern int ksu_handle_faccessat(int *dfd, struct filename **filename,
+				int *mode, int *flags);
+int filename_lookup(int dfd, struct filename *name, unsigned int flags,
+		    struct path *path, struct path *root);
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
 extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
 			 int *flags);
 #endif
@@ -378,32 +370,29 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 	int res;
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
 
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-       struct filename* fname;
-       int status;
-       int error;
-#endif
-
-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
-	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
-#endif
-
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-       fname = getname_safe(filename);
-       status = susfs_sus_path_by_filename(fname, &error, SYSCALL_FAMILY_ALL_ENOENT);
-       putname_safe(fname);
-
-       if (status) {
-              return error;
-       }
+#ifdef CONFIG_KSU_SUSFS
+	struct filename *fname;
 #endif
 
 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
 		return -EINVAL;
 
+#ifdef CONFIG_KSU_SUSFS
+	fname = getname(filename);
+	if (IS_ERR(fname))
+		return PTR_ERR(fname);
+	ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE)
+	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+#endif
+
 	override_cred = prepare_creds();
-	if (!override_cred)
+	if (!override_cred) {
+#ifdef CONFIG_KSU_SUSFS
+		putname(fname);
+#endif
 		return -ENOMEM;
+	}
 
 	override_cred->fsuid = override_cred->uid;
 	override_cred->fsgid = override_cred->gid;
@@ -439,7 +428,11 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 
 	old_cred = override_creds(override_cred);
 retry:
+#ifdef CONFIG_KSU_SUSFS
+	res = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
+#else
 	res = user_path_at(dfd, filename, lookup_flags, &path);
+#endif
 	if (res)
 		goto out;
 
@@ -477,6 +470,14 @@ out_path_release:
 	path_put(&path);
 	if (retry_estale(res, lookup_flags)) {
 		lookup_flags |= LOOKUP_REVAL;
+#ifdef CONFIG_KSU_SUSFS
+		fname = getname(filename);
+		if (IS_ERR(fname)) {
+			res = PTR_ERR(fname);
+			goto out;
+		}
+		ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
+#endif
 		goto retry;
 	}
 out:
@@ -495,19 +496,6 @@ SYSCALL_DEFINE1(chdir, const char __user *, filename)
 	struct path path;
 	int error;
 	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
-
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	struct filename* fname;
-	int status;
-
-	fname = getname_safe(filename);
-	status = susfs_sus_path_by_filename(fname, &error, SYSCALL_FAMILY_ALL_ENOENT);
-	putname_safe(fname);
-
-	if (status) {
-		return error;
-	}
-#endif
 
 retry:
 	error = user_path_at(AT_FDCWD, filename, lookup_flags, &path);

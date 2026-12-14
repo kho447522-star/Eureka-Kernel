@@ -165,11 +165,25 @@ TOOLCHAIN() {
 	fi
 }
 
+CONFIGURE_BAKASU() {
+	scripts/config --file out/.config \
+		-e KSU \
+		-e KSU_SUSFS \
+		-e DEBUG_KERNEL \
+		-e KALLSYMS \
+		-e KALLSYMS_ALL \
+		-d KSU_SUSFS_PRIORITY_UID_FILTER || return
+	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID olddefconfig > /dev/null || return
+	grep -q '^CONFIG_KSU_SUSFS=y$' out/.config || return
+	grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config || return
+}
+
 DTB_BUILD() {
 	export LOCALVERSION=-$VERSION
 	export PLATFORM_VERSION=$AND_VER
 	echo "${BLUE}"
 	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID $DEFCONFIG > /dev/null
+	CONFIGURE_BAKASU || return
 	PATH="$KERNEL_DIR/toolchain/bin:$KERNEL_DIR/toolchain/bin:${PATH}" \
 		make dtb.img -j$CORES O=out \
 		ARCH=arm64 \
@@ -186,6 +200,7 @@ CLANG_BUILD() {
 	export LOCALVERSION=-$VERSION
 	export PLATFORM_VERSION=$AND_VER
 	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID $DEFCONFIG > /dev/null
+	CONFIGURE_BAKASU || return
 	PATH="$KERNEL_DIR/toolchain/bin:$KERNEL_DIR/toolchain/bin:${PATH}" \
 		make -j$CORES O=out \
 		ARCH=arm64 \

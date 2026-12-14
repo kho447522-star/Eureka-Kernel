@@ -1,4 +1,4 @@
-name: Build Eureka kernel - clang 18 + SukiSU-Nova
+name: Build Eureka kernel - clang 18 + BakaSU SUSFS
 
 on:
   workflow_dispatch: 
@@ -38,7 +38,6 @@ jobs:
       - name: Check out the kernel source
         uses: actions/checkout@v4
         with:
-          repository: kho447522-star/Eureka-Kernel
           ref: ${{ github.event.inputs.branch }}
           submodules: recursive
           fetch-depth: 1
@@ -62,20 +61,20 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure SukiSU-Nova for Linux 4.4
+      - name: Configure BakaSU SUSFS for Linux 4.4
         run: |
-          git -C KernelSU fetch --depth 1 origin builtin-new:refs/remotes/origin/builtin-new
-          git -C KernelSU checkout -B builtin-new origin/builtin-new
-          echo "Building SukiSU-Nova commit $(git -C KernelSU rev-parse --short HEAD)"
+          git -C KernelSU fetch --depth 1 origin main:refs/remotes/origin/main
+          git -C KernelSU checkout -B main origin/main
+          echo "Building BakaSU commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
           if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
-            echo "Building without SukiSU-Nova"
+            echo "Building without BakaSU"
           else
-            grep -q 'config KSU_TAMPER_SYSCALL_TABLE' KernelSU/kernel/Kconfig
-            echo "Building SukiSU-Nova with the Linux 4.4 syscall-table hook"
+            grep -q 'config KSU_SUSFS' KernelSU/kernel/Kconfig
+            echo "Building BakaSU with the Linux 4.4 SUSFS inline hook"
           fi
 
       - name: Build the kernel
@@ -108,30 +107,22 @@ jobs:
           if [ "$NO_KSU" = "true" ]; then
             scripts/config --file out/.config \
               -d KSU \
-              -d KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_HACK_ARM64_BRANCH_LINK \
               -d KSU_SUSFS \
-              -d KPM
+              -d KSU_SUSFS_PRIORITY_UID_FILTER
           else
             scripts/config --file out/.config \
               -e KSU \
-              -e KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_HACK_ARM64_BRANCH_LINK \
-              -d KSU_SUSFS \
-              -d KPM
+              -e KSU_SUSFS \
+              -e DEBUG_KERNEL \
+              -e KALLSYMS \
+              -e KALLSYMS_ALL \
+              -d KSU_SUSFS_PRIORITY_UID_FILTER
           fi
           make O=out ARCH=arm64 olddefconfig
           grep -q '^CONFIG_KSU=y$' out/.config || [ "$NO_KSU" = "true" ]
           if [ "$NO_KSU" != "true" ]; then
-            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config
-            if grep -q '^CONFIG_KPM=y$' out/.config; then
-              echo "KPM must remain disabled in this build" >&2
-              exit 1
-            fi
-          fi
-          if grep -q '^CONFIG_KSU_SUSFS.*=y$' out/.config; then
-            echo "SUSFS must remain disabled in this build" >&2
-            exit 1
+            grep -q '^CONFIG_KSU_SUSFS=y$' out/.config
+            grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config
           fi
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
