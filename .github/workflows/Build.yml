@@ -63,9 +63,14 @@ jobs:
 
       - name: Configure BakaSU DEV SUSFS for Linux 4.4
         run: |
-          git -C KernelSU fetch --unshallow --tags origin dev
-          git -C KernelSU checkout --detach 9b8b0c2d54a22ad8eb99b15a906b057a5c8adca6
-          echo "Building Manager-compatible BakaSU DEV commit $(git -C KernelSU rev-parse --short HEAD)"
+          git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
+          git -C KernelSU checkout -B dev origin/dev
+          if [ -f "$(git -C KernelSU rev-parse --git-path shallow)" ]; then
+            git -C KernelSU fetch --unshallow --tags origin dev
+          else
+            git -C KernelSU fetch --tags origin dev
+          fi
+          echo "Building latest BakaSU DEV commit $(git -C KernelSU rev-parse --short HEAD)"
           echo "BakaSU tag $(git -C KernelSU describe --abbrev=0 --tags)"
           git -C KernelSU apply ../patches/bakasu-dev-susfs-include.patch
           ln -sfn ../KernelSU/kernel drivers/kernelsu
