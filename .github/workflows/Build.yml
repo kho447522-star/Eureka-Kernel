@@ -1,4 +1,4 @@
-name: Build Eureka kernel - clang 18 + BakaSU SUSFS
+name: Build Eureka kernel - clang 18 + BakaSU DEV SUSFS
 
 on:
   workflow_dispatch: 
@@ -61,11 +61,11 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure BakaSU SUSFS for Linux 4.4
+      - name: Configure BakaSU DEV SUSFS for Linux 4.4
         run: |
-          git -C KernelSU fetch --depth 1 origin main:refs/remotes/origin/main
-          git -C KernelSU checkout -B main origin/main
-          echo "Building BakaSU commit $(git -C KernelSU rev-parse --short HEAD)"
+          git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
+          git -C KernelSU checkout -B dev origin/dev
+          echo "Building BakaSU DEV commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -74,7 +74,7 @@ jobs:
             echo "Building without BakaSU"
           else
             grep -q 'config KSU_SUSFS' KernelSU/kernel/Kconfig
-            echo "Building BakaSU with the Linux 4.4 SUSFS inline hook"
+            echo "Building BakaSU DEV with the Linux 4.4 SUSFS inline hook"
           fi
 
       - name: Build the kernel
@@ -143,7 +143,7 @@ jobs:
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb.img
           cd AnyKernel3
-          KSU_SUFFIX=Android-17
+          KSU_SUFFIX=BakaSU-DEV-Android-17
           if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX=no-KSU; fi
           zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
@@ -157,7 +157,7 @@ jobs:
       - name: Upload the flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: Eureka-${{ matrix.target }}-kernel-zip
+          name: Eureka-${{ matrix.target }}-${{ inputs.no_ksu && 'no-KSU' || 'BakaSU-DEV' }}-kernel-zip
           path: Eureka_*.zip
           if-no-files-found: error
           retention-days: 30
