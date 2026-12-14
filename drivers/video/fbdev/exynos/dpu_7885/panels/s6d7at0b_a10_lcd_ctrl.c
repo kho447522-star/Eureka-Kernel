@@ -869,6 +869,13 @@ static int dsim_panel_suspend(struct dsim_device *dsim)
 		goto exit;
 
 	mutex_lock(&lcd->lock);
+#if defined(CONFIG_EXYNOS_DOZE)
+	if (lcd->aod_enabled) {
+		mutex_unlock(&lcd->lock);
+		dev_info(&lcd->ld->dev, "%s: keep panel active for AOD\n", __func__);
+		goto exit;
+	}
+#endif
 	lcd->state = PANEL_STATE_SUSPENDING;
 	mutex_unlock(&lcd->lock);
 
