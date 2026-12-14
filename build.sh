@@ -165,7 +165,15 @@ TOOLCHAIN() {
 	fi
 }
 
+APPLY_BAKASU_COMPAT_PATCH() {
+	if grep -Fq '#if defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER) || defined(CONFIG_KSU_SUSFS_SUS_PATH)' KernelSU/kernel/manager/throne_tracker.c; then
+		return 0
+	fi
+	git -C KernelSU apply "$KERNEL_DIR/patches/bakasu-dev-susfs-include.patch"
+}
+
 CONFIGURE_BAKASU() {
+	APPLY_BAKASU_COMPAT_PATCH || return
 	scripts/config --file out/.config \
 		-e KSU \
 		-e KSU_SUSFS \
