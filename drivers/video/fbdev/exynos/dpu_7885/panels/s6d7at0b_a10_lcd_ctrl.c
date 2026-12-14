@@ -51,7 +51,6 @@ struct lcd_info {
 #endif
 #if defined(CONFIG_EXYNOS_DOZE)
 	unsigned int			aod_enabled;
-	unsigned int			prev_brightness;
 #endif
 	unsigned int			state;
 
@@ -192,18 +191,14 @@ static int dsim_panel_set_brightness(struct lcd_info *lcd, int force)
 	mutex_lock(&lcd->lock);
 
 #if defined(CONFIG_CUSTOM_BACKLIGHT_SYSFS_NODE)
-	if (lcd->custom_brightness_enable == 0) {
-		// Hook aosp brightness slider to sysfs node for monitoring only
-		lcd->custom_brightness = lcd->bd->props.brightness;
-		lcd->brightness = lcd->custom_brightness;
-	}
-	else if (lcd->custom_brightness_enable == 1) {
-		// Hook aosp brightness slider to our sysfs node for remapping
-		lcd->custom_brightness = lcd->bd->props.brightness;
-		lcd->brightness = lcd->custom_brightness;
-	}
-#else
-	lcd->brightness = lcd->bd->props.brightness;
+	lcd->custom_brightness = lcd->bd->props.brightness;
+#endif
+	lcd->brightness = clamp_t(unsigned int, lcd->bd->props.brightness, 1,
+				  min_t(unsigned int, lcd->bd->props.max_brightness,
+					EXTEND_BRIGHTNESS));
+#if defined(CONFIG_EXYNOS_DOZE)
+	if (lcd->aod_enabled)
+		lcd->brightness = 1;
 #endif
 
 	if (!force && lcd->state != PANEL_STATE_RESUMED) {
@@ -556,7 +551,6 @@ static int s6d7at0b_probe(struct lcd_info *lcd)
 #endif
 #if defined(CONFIG_EXYNOS_DOZE)
 	lcd->aod_enabled = 0;
-	lcd->prev_brightness = UI_DEFAULT_BRIGHTNESS;
 #endif
 
 	lcd->state = PANEL_STATE_RESUMED;
@@ -685,20 +679,9 @@ static ssize_t alpm_store(struct device *dev,
 		return ret;
 
 	mutex_lock(&lcd->lock);
-
-	if (value) {
-		if (!lcd->aod_enabled) {
-			lcd->prev_brightness = lcd->bd->props.brightness;
-			lcd->aod_enabled = 1;
-		}
-		lcd->bd->props.brightness = 1;
-	} else if (lcd->aod_enabled) {
-		lcd->bd->props.brightness = lcd->prev_brightness;
-		lcd->aod_enabled = 0;
-	}
-
+	lcd->aod_enabled = !!value;
 	mutex_unlock(&lcd->lock);
-	dsim_panel_set_brightness(lcd, 1);
+	dsim_panel_set_brightness(lcd, 0);
 
 	return size;
 }
@@ -865,13 +848,10 @@ static int dsim_panel_displayon(struct dsim_device *dsim)
 	mutex_unlock(&lcd->lock);
 
 #if defined(CONFIG_EXYNOS_DOZE)
-	if (lcd->aod_enabled) {
-		mutex_lock(&lcd->lock);
-		lcd->bd->props.brightness = lcd->prev_brightness;
-		lcd->aod_enabled = 0;
-		mutex_unlock(&lcd->lock);
-		dsim_panel_set_brightness(lcd, 1);
-	}
+	mutex_lock(&lcd->lock);
+	lcd->aod_enabled = 0;
+	mutex_unlock(&lcd->lock);
+	dsim_panel_set_brightness(lcd, 0);
 #endif
 
 	dev_info(&lcd->ld->dev, "- %s: %d, %d\n", __func__, lcd->state, lcd->connected);
@@ -915,15 +895,11 @@ static int dsim_panel_enteralpm(struct dsim_device *dsim)
 		s6d7at0b_init(lcd);
 
 	mutex_lock(&lcd->lock);
-	if (!lcd->aod_enabled) {
-		lcd->prev_brightness = lcd->bd->props.brightness;
-		lcd->aod_enabled = 1;
-	}
-	lcd->bd->props.brightness = 1;
+	lcd->aod_enabled = 1;
 	lcd->state = PANEL_STATE_RESUMED;
 	mutex_unlock(&lcd->lock);
 
-	dsim_panel_set_brightness(lcd, 1);
+	dsim_panel_set_brightness(lcd, 0);
 
 	dev_info(&lcd->ld->dev, "- %s: %d, %d\n", __func__, lcd->state, lcd->connected);
 
