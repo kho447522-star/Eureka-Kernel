@@ -49,6 +49,10 @@ struct lcd_info {
 	unsigned int 			custom_brightness;
 	unsigned int 			custom_brightness_enable;
 #endif
+#if defined(CONFIG_EXYNOS_DOZE)
+	unsigned int			aod_enabled;
+	unsigned int			prev_brightness;
+#endif
 	unsigned int			state;
 
 	struct lcd_device		*ld;
@@ -196,21 +200,7 @@ static int dsim_panel_set_brightness(struct lcd_info *lcd, int force)
 	else if (lcd->custom_brightness_enable == 1) {
 		// Hook aosp brightness slider to our sysfs node for remapping
 		lcd->custom_brightness = lcd->bd->props.brightness;
-
-		// Remap the backlight brightness to make it fit aosp range [0 to 255]
-		if (lcd->custom_brightness >= 0 && lcd->custom_brightness <= 255) {
-			int i = lcd->custom_brightness;
-			for ( i; i < (lcd->custom_brightness + 1); i++ ) {
-				int value = lcd->custom_brightness * 1.2;
-				if (value < 2) {
-					value = 1;
-				}
-				else if (value > lcd->bd->props.max_brightness) {
-                                        value = lcd->bd->props.max_brightness;
-				}
-				lcd->brightness = value;
-			}
-		}
+		lcd->brightness = lcd->custom_brightness;
 	}
 #else
 	lcd->brightness = lcd->bd->props.brightness;
@@ -562,7 +552,11 @@ static int s6d7at0b_probe(struct lcd_info *lcd)
 	lcd->bd->props.brightness = UI_DEFAULT_BRIGHTNESS;
 #if defined(CONFIG_CUSTOM_BACKLIGHT_SYSFS_NODE)
 	lcd->custom_brightness = UI_DEFAULT_BRIGHTNESS;
-	lcd->custom_brightness_enable = 1;
+	lcd->custom_brightness_enable = 0;
+#endif
+#if defined(CONFIG_EXYNOS_DOZE)
+	lcd->aod_enabled = 0;
+	lcd->prev_brightness = UI_DEFAULT_BRIGHTNESS;
 #endif
 
 	lcd->state = PANEL_STATE_RESUMED;
@@ -678,6 +672,48 @@ static ssize_t cabc_store(struct device *dev,
 	return size;
 }
 
+#if defined(CONFIG_EXYNOS_DOZE)
+static ssize_t alpm_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	struct lcd_info *lcd = dev_get_drvdata(dev);
+	unsigned int value;
+	int ret;
+
+	ret = kstrtouint(buf, 0, &value);
+	if (ret)
+		return ret;
+
+	mutex_lock(&lcd->lock);
+
+	if (value) {
+		if (!lcd->aod_enabled) {
+			lcd->prev_brightness = lcd->bd->props.brightness;
+			lcd->aod_enabled = 1;
+		}
+		lcd->bd->props.brightness = 1;
+	} else if (lcd->aod_enabled) {
+		lcd->bd->props.brightness = lcd->prev_brightness;
+		lcd->aod_enabled = 0;
+	}
+
+	mutex_unlock(&lcd->lock);
+	dsim_panel_set_brightness(lcd, 1);
+
+	return size;
+}
+
+static ssize_t alpm_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct lcd_info *lcd = dev_get_drvdata(dev);
+
+	return sprintf(buf, "%u\n", lcd->aod_enabled);
+}
+
+static DEVICE_ATTR(alpm, 0644, alpm_show, alpm_store);
+#endif
+
 static DEVICE_ATTR(lcd_type, 0444, lcd_type_show, NULL);
 static DEVICE_ATTR(window_type, 0444, window_type_show, NULL);
 static DEVICE_ATTR(lux, 0644, lux_show, lux_store);
@@ -692,6 +728,9 @@ static struct attribute *lcd_sysfs_attributes[] = {
 	&dev_attr_window_type.attr,
 	&dev_attr_lux.attr,
 	&dev_attr_cabc.attr,
+#if defined(CONFIG_EXYNOS_DOZE)
+	&dev_attr_alpm.attr,
+#endif
 #if defined(CONFIG_CUSTOM_BACKLIGHT_SYSFS_NODE)
 	&dev_attr_custom_brightness_lvl.attr,
 	&dev_attr_custom_brightness_lvl_enable.attr,
@@ -825,6 +864,16 @@ static int dsim_panel_displayon(struct dsim_device *dsim)
 	lcd->state = PANEL_STATE_RESUMED;
 	mutex_unlock(&lcd->lock);
 
+#if defined(CONFIG_EXYNOS_DOZE)
+	if (lcd->aod_enabled) {
+		mutex_lock(&lcd->lock);
+		lcd->bd->props.brightness = lcd->prev_brightness;
+		lcd->aod_enabled = 0;
+		mutex_unlock(&lcd->lock);
+		dsim_panel_set_brightness(lcd, 1);
+	}
+#endif
+
 	dev_info(&lcd->ld->dev, "- %s: %d, %d\n", __func__, lcd->state, lcd->connected);
 
 	return 0;
@@ -855,12 +904,42 @@ exit:
 	return 0;
 }
 
+#if defined(CONFIG_EXYNOS_DOZE)
+static int dsim_panel_enteralpm(struct dsim_device *dsim)
+{
+	struct lcd_info *lcd = dsim->priv.par;
+
+	dev_info(&lcd->ld->dev, "+ %s: %d\n", __func__, lcd->state);
+
+	if (lcd->state == PANEL_STATE_SUSPENED)
+		s6d7at0b_init(lcd);
+
+	mutex_lock(&lcd->lock);
+	if (!lcd->aod_enabled) {
+		lcd->prev_brightness = lcd->bd->props.brightness;
+		lcd->aod_enabled = 1;
+	}
+	lcd->bd->props.brightness = 1;
+	lcd->state = PANEL_STATE_RESUMED;
+	mutex_unlock(&lcd->lock);
+
+	dsim_panel_set_brightness(lcd, 1);
+
+	dev_info(&lcd->ld->dev, "- %s: %d, %d\n", __func__, lcd->state, lcd->connected);
+
+	return 0;
+}
+#endif
+
 struct dsim_lcd_driver s6d7at0b_mipi_lcd_driver = {
 	.name		= "s6d7at0b",
 	.probe		= dsim_panel_probe,
 	.resume_early	= dsim_panel_resume_early,
 	.displayon	= dsim_panel_displayon,
 	.suspend	= dsim_panel_suspend,
+#if defined(CONFIG_EXYNOS_DOZE)
+	.doze		= dsim_panel_enteralpm,
+#endif
 };
 __XX_ADD_LCD_DRIVER(s6d7at0b_mipi_lcd_driver);
 
