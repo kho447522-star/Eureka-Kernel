@@ -93,6 +93,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           NO_KSU: ${{ inputs.no_ksu }}
           PLATFORM_VERSION: ${{ matrix.android_version }}
+          ANDROID_RANGE: ${{ inputs.android_range }}
         run: |
           set -euxo pipefail
           export ARCH=arm64
@@ -100,7 +101,12 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
-          export LOCALVERSION="-Android-${PLATFORM_VERSION}"
+          case "$ANDROID_RANGE" in
+            android-11-13) KERNEL_ANDROID_SUFFIX="Android-11-12-13" ;;
+            android-13-17) KERNEL_ANDROID_SUFFIX="Android-13-14-15-16-17" ;;
+            *) echo "Unsupported Android range: $ANDROID_RANGE" >&2; exit 1 ;;
+          esac
+          export LOCALVERSION="-$KERNEL_ANDROID_SUFFIX"
           export KERNEL_LOCALVERSION_NO_BRANCH=1
           export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/toolchain/bin:$PATH"
@@ -156,7 +162,7 @@ jobs:
           test -f out/arch/arm64/boot/dtbo.img
           test -f out/arch/arm64/boot/dtb.img
           cat out/include/generated/utsrelease.h
-          EXPECTED_RELEASE="4.4.302-p6-NguyenKhanhHau-Android-${PLATFORM_VERSION}"
+          EXPECTED_RELEASE="4.4.302-p6-NguyenKhanhHau-${KERNEL_ANDROID_SUFFIX}"
           grep -Fq "#define UTS_RELEASE \"${EXPECTED_RELEASE}\"" out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
