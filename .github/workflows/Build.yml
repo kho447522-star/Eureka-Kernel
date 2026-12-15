@@ -103,7 +103,7 @@ jobs:
           export KBUILD_BUILD_HOST=Eureka.org
           case "$ANDROID_RANGE" in
             android-11-13) KERNEL_ANDROID_SUFFIX="Android-11-12-13" ;;
-            android-13-17) KERNEL_ANDROID_SUFFIX="Android-13-14-15-16-17" ;;
+            android-13-17) KERNEL_ANDROID_SUFFIX="Android-17" ;;
             *) echo "Unsupported Android range: $ANDROID_RANGE" >&2; exit 1 ;;
           esac
           export LOCALVERSION="-$KERNEL_ANDROID_SUFFIX"
