@@ -536,6 +536,52 @@ int susfs_get_data_path(struct path *path) {
 static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
 static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 16);
 
+struct susfs_sus_type {
+	struct hlist_node node;
+	u32 type_value;
+};
+
+static DEFINE_MUTEX(susfs_mutex_lock_sus_type);
+static DEFINE_HASHTABLE(SUS_TYPE_HLIST, 10);
+
+int susfs_add_sus_type(const char *secctx, u32 type_value)
+{
+	struct susfs_sus_type *entry;
+	int err = 0;
+
+	mutex_lock(&susfs_mutex_lock_sus_type);
+	hash_for_each_possible(SUS_TYPE_HLIST, entry, node, type_value) {
+		if (entry->type_value == type_value) {
+			err = -EEXIST;
+			goto out;
+		}
+	}
+
+	entry = kzalloc(sizeof(*entry), GFP_KERNEL);
+	if (!entry) {
+		err = -ENOMEM;
+		goto out;
+	}
+	entry->type_value = type_value;
+	hash_add_rcu(SUS_TYPE_HLIST, &entry->node, type_value);
+	SUSFS_LOGI("tracked SELinux type '%s' (%u)\n", secctx, type_value);
+out:
+	mutex_unlock(&susfs_mutex_lock_sus_type);
+	return err;
+}
+
+bool susfs_is_sus_type_rcu(u32 type_value)
+{
+	struct susfs_sus_type *entry;
+
+	hash_for_each_possible_rcu(SUS_TYPE_HLIST, entry, node, type_value) {
+		if (entry->type_value == type_value)
+			return true;
+	}
+
+	return false;
+}
+
 struct susfs_sus_av_rule {
 	struct hlist_node node;
 	u32 s_type;

@@ -237,6 +237,8 @@ void susfs_add_sus_map(void __user **user_info);
 #endif
 
 void susfs_set_avc_log_spoofing(void __user **user_info);
+int susfs_add_sus_type(const char *secctx, u32 type_value);
+bool susfs_is_sus_type_rcu(u32 type_value);
 int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
 				      u32 orig_avd_allowed);
 
