@@ -1,4 +1,4 @@
-name: Build Eureka kernel - clang 18 + BakaSU DEV SUSFS
+name: Build Eureka kernel - SukiSU Nova + SUSFS
 
 on:
   workflow_dispatch: 
@@ -25,6 +25,14 @@ on:
           - a40
         required: true
         default: all
+      android_range:
+        description: "Android versions to build as separate kernels"
+        type: choice
+        options:
+          - android-11-13
+          - android-13-17
+        required: true
+        default: android-11-13
 
 jobs:
   build:
@@ -34,6 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.device == 'all' && '["a10","a20","a20e","a30","a30s","a40"]' || format('["{0}"]', inputs.device)) }}
+        android_version: ${{ fromJSON(inputs.android_range == 'android-11-13' && '["11","12","13"]' || '["13","14","15","16","17"]') }}
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4
@@ -61,33 +70,29 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure BakaSU DEV SUSFS for Linux 4.4
+      - name: Configure SukiSU Nova SUSFS for Linux 4.4
         run: |
-          git -C KernelSU fetch --depth 1 origin dev:refs/remotes/origin/dev
-          git -C KernelSU checkout -B dev origin/dev
-          if [ -f "$(git -C KernelSU rev-parse --git-path shallow)" ]; then
-            git -C KernelSU fetch --unshallow --tags origin dev
-          else
-            git -C KernelSU fetch --tags origin dev
-          fi
-          echo "Building latest BakaSU DEV commit $(git -C KernelSU rev-parse --short HEAD)"
-          echo "BakaSU tag $(git -C KernelSU describe --abbrev=0 --tags)"
-          git -C KernelSU apply ../patches/bakasu-dev-susfs-include.patch
+          git -C KernelSU fetch --depth 1 origin builtin-new:refs/remotes/origin/builtin-new
+          git -C KernelSU checkout -B builtin-new origin/builtin-new
+          echo "Building SukiSU Nova commit $(git -C KernelSU rev-parse --short HEAD)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
           if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
-            echo "Building without BakaSU"
+            echo "Building without SukiSU Nova"
           else
             grep -q 'config KSU_SUSFS' KernelSU/kernel/Kconfig
-            echo "Building BakaSU DEV with the Linux 4.4 SUSFS inline hook"
+            grep -q 'config KSU_SUSFS_INLINE_HOOK' KernelSU/kernel/Kconfig
+            grep -q '#define SUSFS_VERSION "v2.3.0"' include/linux/susfs.h
+            echo "Building SukiSU Nova with SUSFS v2.3.0"
           fi
 
       - name: Build the kernel
         env:
           TARGET: ${{ matrix.target }}
           NO_KSU: ${{ inputs.no_ksu }}
+          PLATFORM_VERSION: ${{ matrix.android_version }}
         run: |
           set -euxo pipefail
           export ARCH=arm64
@@ -95,7 +100,7 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
-          export LOCALVERSION=
+          export LOCALVERSION="-Android-${PLATFORM_VERSION}"
           export KERNEL_LOCALVERSION_NO_BRANCH=1
           export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/toolchain/bin:$PATH"
@@ -110,29 +115,35 @@ jobs:
             *) echo "Unsupported device target: $TARGET" >&2; exit 1 ;;
           esac
 
-          make O=out ARCH=arm64 "$DEFCONFIG"
+          make O=out ARCH=arm64 PLATFORM_VERSION="$PLATFORM_VERSION" "$DEFCONFIG"
           if [ "$NO_KSU" = "true" ]; then
             scripts/config --file out/.config \
               -d KSU \
               -d KSU_SUSFS \
+              -d KSU_SUSFS_INLINE_HOOK \
               -d KSU_SUSFS_PRIORITY_UID_FILTER
           else
             scripts/config --file out/.config \
               -e KSU \
               -e KSU_SUSFS \
+              -e KSU_SUSFS_INLINE_HOOK \
               -e DEBUG_KERNEL \
               -e KALLSYMS \
               -e KALLSYMS_ALL \
               -d KSU_SUSFS_PRIORITY_UID_FILTER
           fi
-          make O=out ARCH=arm64 olddefconfig
+          make O=out ARCH=arm64 PLATFORM_VERSION="$PLATFORM_VERSION" olddefconfig
           grep -q '^CONFIG_KSU=y$' out/.config || [ "$NO_KSU" = "true" ]
           if [ "$NO_KSU" != "true" ]; then
             grep -q '^CONFIG_KSU_SUSFS=y$' out/.config
+            grep -q '^CONFIG_KSU_SUSFS_INLINE_HOOK=y$' out/.config
             grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config
           fi
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
+            PLATFORM_VERSION="$PLATFORM_VERSION" \
+            LOCALVERSION="$LOCALVERSION" \
+            REPO_BRANCH=builtin-new \
             LLVM=1 LLVM_IAS=1 \
             AR=llvm-ar NM=llvm-nm LD=ld.lld OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CC=clang \
@@ -145,13 +156,14 @@ jobs:
           test -f out/arch/arm64/boot/dtbo.img
           test -f out/arch/arm64/boot/dtb.img
           cat out/include/generated/utsrelease.h
-          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-Android-17"' out/include/generated/utsrelease.h
+          EXPECTED_RELEASE="4.4.302-p6-NguyenKhanhHau-Android-${PLATFORM_VERSION}"
+          grep -Fq "#define UTS_RELEASE \"${EXPECTED_RELEASE}\"" out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb.img
           cd AnyKernel3
-          KSU_SUFFIX=BakaSU-DEV-Android-17
-          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX=no-KSU; fi
+          KSU_SUFFIX="SukiSU-Nova-Android-${PLATFORM_VERSION}"
+          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX="no-KSU-Android-${PLATFORM_VERSION}"; fi
           zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
       - name: Show the kernel version that was built
@@ -164,7 +176,7 @@ jobs:
       - name: Upload the flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: Eureka-${{ matrix.target }}-${{ inputs.no_ksu && 'no-KSU' || 'BakaSU-DEV' }}-kernel-zip
+          name: Eureka-${{ matrix.target }}-Android-${{ matrix.android_version }}-${{ inputs.no_ksu && 'no-KSU' || 'SukiSU-Nova' }}-kernel-zip
           path: Eureka_*.zip
           if-no-files-found: error
           retention-days: 30

@@ -165,37 +165,34 @@ TOOLCHAIN() {
 	fi
 }
 
-APPLY_BAKASU_COMPAT_PATCH() {
-	if grep -Fq '#if defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER) || defined(CONFIG_KSU_SUSFS_SUS_PATH)' KernelSU/kernel/manager/throne_tracker.c; then
-		return 0
-	fi
-	git -C KernelSU apply "$KERNEL_DIR/patches/bakasu-dev-susfs-include.patch"
-}
-
-CONFIGURE_BAKASU() {
-	APPLY_BAKASU_COMPAT_PATCH || return
+CONFIGURE_SUKISU() {
 	scripts/config --file out/.config \
 		-e KSU \
 		-e KSU_SUSFS \
+		-e KSU_SUSFS_INLINE_HOOK \
 		-e DEBUG_KERNEL \
 		-e KALLSYMS \
 		-e KALLSYMS_ALL \
 		-d KSU_SUSFS_PRIORITY_UID_FILTER || return
-	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID olddefconfig > /dev/null || return
+	make O=out ARCH=arm64 PLATFORM_VERSION=$AND_VER olddefconfig > /dev/null || return
 	grep -q '^CONFIG_KSU_SUSFS=y$' out/.config || return
+	grep -q '^CONFIG_KSU_SUSFS_INLINE_HOOK=y$' out/.config || return
 	grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config || return
 }
 
 DTB_BUILD() {
-	export LOCALVERSION=-$VERSION
 	export PLATFORM_VERSION=$AND_VER
+	export LOCALVERSION=-$VERSION-Android-$AND_VER
+	ln -sfn ../KernelSU/kernel drivers/kernelsu
 	echo "${BLUE}"
-	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID $DEFCONFIG > /dev/null
-	CONFIGURE_BAKASU || return
+	make O=out ARCH=arm64 PLATFORM_VERSION=$AND_VER "$DEFCONFIG" > /dev/null
+	CONFIGURE_SUKISU || return
 	PATH="$KERNEL_DIR/toolchain/bin:$KERNEL_DIR/toolchain/bin:${PATH}" \
 		make dtb.img -j$CORES O=out \
 		ARCH=arm64 \
-		ANDROID_MAJOR_VERSION=$ANDROID \
+		PLATFORM_VERSION=$AND_VER \
+		LOCALVERSION="$LOCALVERSION" \
+		REPO_BRANCH=builtin-new \
 		CC=clang \
 		LD_LIBRARY_PATH="$KERNEL_DIR/toolchain/lib:$LD_LIBRARY_PATH" \
 		CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -205,14 +202,17 @@ DTB_BUILD() {
 }
 
 CLANG_BUILD() {
-	export LOCALVERSION=-$VERSION
 	export PLATFORM_VERSION=$AND_VER
-	make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=$ANDROID $DEFCONFIG > /dev/null
-	CONFIGURE_BAKASU || return
+	export LOCALVERSION=-$VERSION-Android-$AND_VER
+	ln -sfn ../KernelSU/kernel drivers/kernelsu
+	make O=out ARCH=arm64 PLATFORM_VERSION=$AND_VER "$DEFCONFIG" > /dev/null
+	CONFIGURE_SUKISU || return
 	PATH="$KERNEL_DIR/toolchain/bin:$KERNEL_DIR/toolchain/bin:${PATH}" \
 		make -j$CORES O=out \
 		ARCH=arm64 \
-		ANDROID_MAJOR_VERSION=$ANDROID \
+		PLATFORM_VERSION=$AND_VER \
+		LOCALVERSION="$LOCALVERSION" \
+		REPO_BRANCH=builtin-new \
 		LLVM_DIS=llvm-dis AR=llvm-ar NM=llvm-nm LD=ld.lld OBJDUMP=llvm-objdump STRIP=llvm-strip \
 		CC=clang \
 		LD_LIBRARY_PATH="$KERNEL_DIR/toolchain/lib:$LD_LIBRARY_PATH" \

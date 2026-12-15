@@ -1,7 +1,7 @@
 VERSION = 4
 PATCHLEVEL = 4
 SUBLEVEL = 302
-EXTRAVERSION = -p6-NguyenKhanhHau-Android-17
+EXTRAVERSION = -p6-NguyenKhanhHau
 
 NAME = Blurry Fish Butt
 export ANDROID_MAJOR_VERSION=r
