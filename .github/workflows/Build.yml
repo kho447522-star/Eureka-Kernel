@@ -26,7 +26,7 @@ on:
         required: true
         default: all
       android_range:
-        description: "Android versions to build as separate kernels"
+        description: "Android compatibility range for each kernel ZIP"
         type: choice
         options:
           - android-11-13
@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.device == 'all' && '["a10","a20","a20e","a30","a30s","a40"]' || format('["{0}"]', inputs.device)) }}
-        android_version: ${{ fromJSON(inputs.android_range == 'android-11-13' && '["11","12","13"]' || '["13","14","15","16","17"]') }}
+        android_version: ${{ fromJSON(inputs.android_range == 'android-11-13' && '["13"]' || '["17"]') }}
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4
@@ -102,8 +102,14 @@ jobs:
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
           case "$ANDROID_RANGE" in
-            android-11-13) KERNEL_ANDROID_SUFFIX="Android-11-12-13" ;;
-            android-13-17) KERNEL_ANDROID_SUFFIX="Android-17" ;;
+            android-11-13)
+              KERNEL_ANDROID_SUFFIX="Android-11-12-13"
+              ZIP_ANDROID_SUFFIX="Android-11-13"
+              ;;
+            android-13-17)
+              KERNEL_ANDROID_SUFFIX="Android-17"
+              ZIP_ANDROID_SUFFIX="Android-13-17"
+              ;;
             *) echo "Unsupported Android range: $ANDROID_RANGE" >&2; exit 1 ;;
           esac
           export LOCALVERSION="-$KERNEL_ANDROID_SUFFIX"
@@ -168,8 +174,8 @@ jobs:
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb.img
           cd AnyKernel3
-          KSU_SUFFIX="SukiSU-Nova-Android-${PLATFORM_VERSION}"
-          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX="no-KSU-Android-${PLATFORM_VERSION}"; fi
+          KSU_SUFFIX="SukiSU-Nova-${ZIP_ANDROID_SUFFIX}"
+          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX="no-KSU-${ZIP_ANDROID_SUFFIX}"; fi
           zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
       - name: Show the kernel version that was built
@@ -182,7 +188,7 @@ jobs:
       - name: Upload the flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: Eureka-${{ matrix.target }}-Android-${{ matrix.android_version }}-${{ inputs.no_ksu && 'no-KSU' || 'SukiSU-Nova' }}-kernel-zip
+          name: Eureka-${{ matrix.target }}-${{ inputs.android_range }}-${{ inputs.no_ksu && 'no-KSU' || 'SukiSU-Nova' }}-kernel-zip
           path: Eureka_*.zip
           if-no-files-found: error
           retention-days: 30
