@@ -3680,7 +3680,11 @@ static struct file *path_openat(struct nameidata *nd,
 					return ERR_CAST(new_s);
 				}
 				while (!(error = link_path_walk(new_s, nd)) &&
-					(error = do_last(nd, file, op, &opened)) > 0) {
+					(error = do_last(nd, file, op, &opened
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+						, NULL
+#endif
+					)) > 0) {
 					nd->flags &= ~(LOOKUP_OPEN|LOOKUP_CREATE|LOOKUP_EXCL);
 					s = trailing_symlink(nd);
 					if (IS_ERR(s)) {
