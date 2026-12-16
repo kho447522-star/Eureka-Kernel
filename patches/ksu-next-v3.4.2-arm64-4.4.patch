@@ -906,7 +906,7 @@ index 6511066..afcaecc 100644
 +#endif
 \ No newline at end of file
 diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
-index 3d0631a..6439b6b 100644
+index 3d0631a..e0a1014 100644
 --- a/kernel/infra/su_mount_ns.c
 +++ b/kernel/infra/su_mount_ns.c
 @@ -5,15 +5,15 @@
@@ -927,6 +927,18 @@ index 3d0631a..6439b6b 100644
  
  #include "arch.h"
  #include "klog.h" // IWYU pragma: keep
+@@ -119,7 +119,11 @@ out:
+ // individual mode , need CAP_SYS_ADMIN to perform unshare and remount
+ static void ksu_mnt_ns_individual(void)
+ {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+     long ret = ksys_unshare(CLONE_NEWNS);
++#else
++    long ret = sys_unshare(CLONE_NEWNS);
++#endif
+     if (ret) {
+         pr_warn("call ksys_unshare failed: %ld\n", ret);
+         return;
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
 index 0000000..4e6b5f6
