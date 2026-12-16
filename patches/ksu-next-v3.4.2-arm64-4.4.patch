@@ -866,10 +866,10 @@ index 3d098d6..bc30f1a 100644
      // When we call `su` from terminal app, this is useful.
      if (wrapper_sec) {
 diff --git a/kernel/infra/seccomp_cache.c b/kernel/infra/seccomp_cache.c
-index 6511066..96fbc25 100644
+index 6511066..afcaecc 100644
 --- a/kernel/infra/seccomp_cache.c
 +++ b/kernel/infra/seccomp_cache.c
-@@ -1,7 +1,6 @@
+@@ -1,13 +1,13 @@
  #include <linux/version.h>
  #include <linux/fs.h>
  #include <linux/nsproxy.h>
@@ -877,6 +877,34 @@ index 6511066..96fbc25 100644
  #include <linux/uaccess.h>
  #include <linux/filter.h>
  #include <linux/seccomp.h>
+ #include "klog.h" // IWYU pragma: keep
+ #include "infra/seccomp_cache.h"
+ 
++#ifdef SECCOMP_ARCH_NATIVE_NR
+ struct action_cache {
+ 	DECLARE_BITMAP(allow_native, SECCOMP_ARCH_NATIVE_NR);
+ #ifdef SECCOMP_ARCH_COMPAT
+@@ -62,4 +62,17 @@ void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
+         set_bit(nr, filter->cache.allow_compat);
+     }
+ #endif
+-}
+\ No newline at end of file
++}
++#else
++void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
++{
++    (void)filter;
++    (void)nr;
++}
++
++void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
++{
++    (void)filter;
++    (void)nr;
++}
++#endif
+\ No newline at end of file
 diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
 index 3d0631a..896767d 100644
 --- a/kernel/infra/su_mount_ns.c
