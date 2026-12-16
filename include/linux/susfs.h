@@ -234,6 +234,8 @@ void susfs_set_cmdline_or_bootconfig(void __user **user_info);
 /* open_redirect */
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 void susfs_add_open_redirect(void __user **user_info);
+int susfs_open_redirect_spoof_vfs_readlink(struct inode *inode,
+					   char __user *buffer, int buflen);
 #endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 
 /* sus_map */
