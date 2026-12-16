@@ -1,3 +1,15 @@
+diff --git a/kernel/feature/adb_root.c b/kernel/feature/adb_root.c
+index 5945bd1..405f432 100644
+--- a/kernel/feature/adb_root.c
++++ b/kernel/feature/adb_root.c
+@@ -12,6 +12,7 @@
+ 
+ #include "adb_root.h"
+ #include "arch.h"
++#include "kernel_compat.h"
+ #include "policy/feature.h"
+ #include "selinux/selinux.h"
+ 
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
 index 6dae885..109e88c 100644
 --- a/kernel/feature/sucompat.c
@@ -956,10 +968,10 @@ index f957669..26635d3 100644
  // https://github.com/torvalds/linux/commit/89245600941e4e0f87d77f60ee269b5e61ef4e49
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
-index 0000000..1e9b14f
+index 0000000..b2fafe8
 --- /dev/null
 +++ b/kernel/kernel_compat.h
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,114 @@
 +#ifndef __KSU_KERNEL_COMPAT_H
 +#define __KSU_KERNEL_COMPAT_H
 +
@@ -983,6 +995,10 @@ index 0000000..1e9b14f
 +
 +#ifndef fallthrough
 +#define fallthrough do { } while (0) /* fall through */
++#endif
++
++#ifndef ALIGN_DOWN
++#define ALIGN_DOWN(x, a) ((x) & ~((typeof(x))(a) - 1))
 +#endif
 +
 +static inline ssize_t ksu_kernel_write(struct file *file, const void *buf,
