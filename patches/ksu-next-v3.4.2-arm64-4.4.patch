@@ -956,16 +956,41 @@ index f957669..26635d3 100644
  // https://github.com/torvalds/linux/commit/89245600941e4e0f87d77f60ee269b5e61ef4e49
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
-index 0000000..4e6b5f6
+index 0000000..7f510a7
 --- /dev/null
 +++ b/kernel/kernel_compat.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,65 @@
 +#ifndef __KSU_KERNEL_COMPAT_H
 +#define __KSU_KERNEL_COMPAT_H
 +
 +#include <linux/kernel.h>
++#include <linux/fs.h>
 +#include <linux/uaccess.h>
 +#include <linux/version.h>
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
++#define KSU_TWA_RESUME TWA_RESUME
++#else
++#define KSU_TWA_RESUME true
++#endif
++
++#ifndef fallthrough
++#define fallthrough do { } while (0) /* fall through */
++#endif
++
++static inline ssize_t ksu_kernel_write(struct file *file, const void *buf,
++				      size_t count, loff_t *pos)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
++	return kernel_write(file, buf, count, pos);
++#else
++	ssize_t ret = kernel_write(file, (const char *)buf, count, *pos);
++
++	if (ret > 0)
++		*pos += ret;
++	return ret;
++#endif
++}
 +
 +static inline long ksu_strncpy_from_user_nofault(char *dst,
 +						 const void __user *src,
@@ -1001,22 +1026,27 @@ index 0000000..4e6b5f6
 +
 +#endif
 diff --git a/kernel/manager/pkg_observer.c b/kernel/manager/pkg_observer.c
-index 670918f..eb263b0 100644
+index 670918f..e76cbbc 100644
 --- a/kernel/manager/pkg_observer.c
 +++ b/kernel/manager/pkg_observer.c
-@@ -45,7 +45,11 @@ static void ksu_defer_track_throne(void)
+@@ -8,6 +8,7 @@
+ #include <linux/rculist.h>
+ #include <linux/task_work.h>
+ #include <linux/version.h>
++#include "kernel_compat.h"
+ #include "klog.h" // IWYU pragma: keep
+ #include "manager/throne_tracker.h"
+ 
+@@ -45,7 +46,7 @@ static void ksu_defer_track_throne(void)
          cb = kzalloc(sizeof(*cb), GFP_KERNEL);
          if (cb) {
              cb->func = ksu_track_throne_tw_func;
-+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-             if (!task_work_add(current, cb, TWA_RESUME))
-+#else
-+            if (!task_work_add(current, cb, true))
-+#endif
+-            if (!task_work_add(current, cb, TWA_RESUME))
++            if (!task_work_add(current, cb, KSU_TWA_RESUME))
                  return;
              kfree(cb);
          }
-@@ -54,23 +58,76 @@ static void ksu_defer_track_throne(void)
+@@ -54,23 +55,76 @@ static void ksu_defer_track_throne(void)
      track_throne(false);
  }
  
@@ -1099,7 +1129,7 @@ index 670918f..eb263b0 100644
  };
  
  static int add_mark_on_inode(struct inode *inode, u32 mask,
-@@ -82,13 +139,27 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
+@@ -82,13 +136,27 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
  	if (!m)
  		return -ENOMEM;
  
@@ -1129,10 +1159,10 @@ index 670918f..eb263b0 100644
  	return 0;
  }
 diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
-index fbb3237..06a4ddd 100644
+index fbb3237..0814ec1 100644
 --- a/kernel/policy/allowlist.c
 +++ b/kernel/policy/allowlist.c
-@@ -12,7 +12,7 @@
+@@ -12,10 +12,11 @@
  #include <linux/printk.h>
  #include <linux/slab.h>
  #include <linux/types.h>
@@ -1141,6 +1171,43 @@ index fbb3237..06a4ddd 100644
  #include <linux/hashtable.h>
  #include <linux/kref.h>
  
++#include "kernel_compat.h"
+ #include "klog.h" // IWYU pragma: keep
+ #include "ksu.h"
+ #include "runtime/ksud_boot.h"
+@@ -438,12 +439,12 @@ static void do_persistent_allow_list(struct callback_head *_cb)
+     }
+ 
+ 	// store magic and version
+-	if (kernel_write(fp, &magic, sizeof(magic), &off) != sizeof(magic)) {
++	if (ksu_kernel_write(fp, &magic, sizeof(magic), &off) != sizeof(magic)) {
+ 		pr_err("save_allow_list write magic failed.\n");
+ 		goto close_file;
+ 	}
+ 
+-	if (kernel_write(fp, &version, sizeof(version), &off) != sizeof(version)) {
++	if (ksu_kernel_write(fp, &version, sizeof(version), &off) != sizeof(version)) {
+ 		pr_err("save_allow_list write version failed.\n");
+ 		goto close_file;
+ 	}
+@@ -453,7 +454,7 @@ static void do_persistent_allow_list(struct callback_head *_cb)
+         pr_info("save allow list, name: %s uid :%d, allow: %d\n", p->profile.key, p->profile.curr_uid,
+                 p->profile.allow_su);
+ 
+-        kernel_write(fp, &p->profile, sizeof(p->profile), &off);
++        ksu_kernel_write(fp, &p->profile, sizeof(p->profile), &off);
+     }
+     mutex_unlock(&allowlist_mutex);
+ 
+@@ -484,7 +485,7 @@ void ksu_persistent_allow_list()
+ 		goto put_task;
+ 	}
+ 	cb->func = do_persistent_allow_list;
+-	if (task_work_add(tsk, cb, TWA_RESUME)) {
++	if (task_work_add(tsk, cb, KSU_TWA_RESUME)) {
+ 		kfree(cb);
+ 		pr_warn("save_allow_list add task_work failed\n");
+ 	}
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
 index 6336a22..db0e276 100644
 --- a/kernel/policy/app_profile.c
@@ -1326,6 +1393,27 @@ index 7c8698b..845e8ea 100644
  {
      return ksu_event_queue_poll(ksu_sulog_get_queue(), file, wait);
  }
+diff --git a/kernel/supercall/supercall.c b/kernel/supercall/supercall.c
+index f0dd427..221303d 100644
+--- a/kernel/supercall/supercall.c
++++ b/kernel/supercall/supercall.c
+@@ -14,6 +14,7 @@
+ 
+ #include "uapi/supercall.h"
+ #include "supercall/internal.h"
++#include "kernel_compat.h"
+ #include "arch.h"
+ #include "util.h"
+ #include "klog.h" // IWYU pragma: keep
+@@ -139,7 +140,7 @@ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
+         tw->outp = (int __user *)arg4;
+         tw->cb.func = ksu_install_fd_tw_func;
+ 
+-        if (task_work_add(current, &tw->cb, TWA_RESUME)) {
++        if (task_work_add(current, &tw->cb, KSU_TWA_RESUME)) {
+             kfree(tw);
+             pr_warn("install fd add task_work failed\n");
+         }
 diff --git a/kernel/susfs/imports_guard.c b/kernel/susfs/imports_guard.c
 index 1c84bc4..9acb3ed 100644
 --- a/kernel/susfs/imports_guard.c
@@ -1351,3 +1439,24 @@ index 553b1b1..5c46969 100644
   * Rewriting the instructions of such a wrapper therefore interferes with every
   * other caller of it - measured on this device as an unrecoverable
   *
+diff --git a/kernel/susfs/susfs_supercall.c b/kernel/susfs/susfs_supercall.c
+index 4d0793f..2206dfe 100644
+--- a/kernel/susfs/susfs_supercall.c
++++ b/kernel/susfs/susfs_supercall.c
+@@ -22,6 +22,7 @@
+ #include <linux/cred.h>
+ #include <linux/syscalls.h>
+ #include <linux/string.h>
++#include "kernel_compat.h"
+ #include "susfs_abi.h"
+ #include "susfs_log.h"
+ #include "susfs.h"
+@@ -275,7 +276,7 @@ static int reboot_pre(struct kprobe *kp, struct pt_regs *regs)
+ 	tw->payload = payload;
+ 	tw->cb.func = susfs_tw_func;
+ 
+-	if (task_work_add(current, &tw->cb, TWA_RESUME)) {
++	if (task_work_add(current, &tw->cb, KSU_TWA_RESUME)) {
+ 		kfree(tw);
+ 		module_put(THIS_MODULE);
+ 		pr_warn("susfs supercall: task_work_add failed\n");
