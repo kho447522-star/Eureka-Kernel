@@ -316,10 +316,18 @@ index 3cccc78..0f3a2b8 100644
  #include <linux/types.h>
  #include <linux/uaccess.h>
 diff --git a/kernel/hook/syscall_event_bridge.c b/kernel/hook/syscall_event_bridge.c
-index 9d2977f..a01b5e0 100644
+index 9d2977f..988c540 100644
 --- a/kernel/hook/syscall_event_bridge.c
 +++ b/kernel/hook/syscall_event_bridge.c
-@@ -51,7 +51,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
+@@ -6,6 +6,7 @@
+ #include <asm/syscall.h>
+ #include <linux/ptrace.h>
+ #include <linux/static_key.h>
++#include <linux/uaccess.h>
+ 
+ #include "arch.h"
+ #include "klog.h" // IWYU pragma: keep
+@@ -51,7 +52,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
  long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
  {
      if (!ksu_su_compat_enabled)
@@ -328,7 +336,7 @@ index 9d2977f..a01b5e0 100644
  
      return ksu_handle_stat_sucompat(orig_nr, (struct pt_regs *)regs);
  }
-@@ -59,7 +59,7 @@ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
+@@ -59,7 +60,7 @@ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
  long __nocfi ksu_hook_faccessat(int orig_nr, const struct pt_regs *regs)
  {
      if (!ksu_su_compat_enabled)
@@ -337,7 +345,7 @@ index 9d2977f..a01b5e0 100644
  
      return ksu_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
  }
-@@ -106,7 +106,7 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
+@@ -106,7 +107,7 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
          return ret;
      }
  
@@ -346,7 +354,7 @@ index 9d2977f..a01b5e0 100644
      ksu_sulog_emit_pending(pending_root_execve, ret, GFP_KERNEL);
      return ret;
  }
-@@ -124,7 +124,7 @@ long __nocfi ksu_hook_execveat(int orig_nr, const struct pt_regs *regs)
+@@ -124,7 +125,7 @@ long __nocfi ksu_hook_execveat(int orig_nr, const struct pt_regs *regs)
  long __nocfi ksu_hook_setresuid(int orig_nr, const struct pt_regs *regs)
  {
      uid_t old_uid = current_uid().val;
@@ -445,10 +453,21 @@ index 9c63983..a7ef4b5 100644
      }
      return false;
 diff --git a/kernel/include/arch.h b/kernel/include/arch.h
-index 2851fa5..5984e61 100644
+index 2851fa5..017493c 100644
 --- a/kernel/include/arch.h
 +++ b/kernel/include/arch.h
-@@ -19,12 +19,19 @@
+@@ -3,6 +3,10 @@
+ 
+ #include <linux/version.h>
+ 
++#ifndef __nocfi
++#define __nocfi
++#endif
++
+ #if defined(__aarch64__)
+ 
+ #define __PT_PARM1_REG regs[0]
+@@ -19,12 +23,19 @@
  #define __PT_IP_REG pc
  #define __PT_ORIG_SYSCALL_REG regs[8]
  
