@@ -906,10 +906,14 @@ index 6511066..afcaecc 100644
 +#endif
 \ No newline at end of file
 diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
-index 3d0631a..896767d 100644
+index 3d0631a..6439b6b 100644
 --- a/kernel/infra/su_mount_ns.c
 +++ b/kernel/infra/su_mount_ns.c
-@@ -8,7 +8,7 @@
+@@ -5,15 +5,15 @@
+ #include <linux/fs.h>
+ #include <linux/fs_struct.h>
+ #include <linux/limits.h>
++#include <linux/mount.h>
  #include <linux/namei.h>
  #include <linux/proc_ns.h>
  #include <linux/pid.h>
@@ -918,6 +922,11 @@ index 3d0631a..896767d 100644
  #include <linux/slab.h>
  #include <linux/syscalls.h>
  #include <linux/task_work.h>
+ #include <linux/version.h>
+-#include <uapi/linux/mount.h>
+ 
+ #include "arch.h"
+ #include "klog.h" // IWYU pragma: keep
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
 index 0000000..4e6b5f6
