@@ -610,6 +610,55 @@ index 2851fa5..017493c 100644
  
  #elif defined(__x86_64__)
  
+diff --git a/kernel/infra/event_queue.c b/kernel/infra/event_queue.c
+index 7d322d7..2bd6f73 100644
+--- a/kernel/infra/event_queue.c
++++ b/kernel/infra/event_queue.c
+@@ -1,4 +1,5 @@
+ #include <linux/ktime.h>
++#include <linux/eventpoll.h>
+ #include <linux/list.h>
+ #include <linux/mutex.h>
+ #include <linux/overflow.h>
+@@ -369,9 +370,9 @@ out_unlock:
+     return copied;
+ }
+ 
+-__poll_t ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait)
++ksu_poll_t ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait)
+ {
+-    __poll_t mask = 0;
++    ksu_poll_t mask = 0;
+     unsigned long irq_flags;
+ 
+     poll_wait(file, &queue->read_wait, wait);
+diff --git a/kernel/infra/event_queue.h b/kernel/infra/event_queue.h
+index b12f8c3..599c2ae 100644
+--- a/kernel/infra/event_queue.h
++++ b/kernel/infra/event_queue.h
+@@ -9,6 +9,13 @@
+ #include <linux/spinlock.h>
+ #include <linux/types.h>
+ #include <linux/wait.h>
++#include <linux/version.h>
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
++typedef __poll_t ksu_poll_t;
++#else
++typedef unsigned int ksu_poll_t;
++#endif
+ 
+ #define KSU_EVENT_RECORD_FLAG_INTERNAL (1U << 0)
+ #define KSU_EVENT_QUEUE_TYPE_DROPPED ((__u16)0xFFFF)
+@@ -55,7 +62,7 @@ int ksu_event_queue_push(struct ksu_event_queue *queue, __u16 type, __u16 flags,
+ void ksu_event_queue_drop(struct ksu_event_queue *queue);
+ 
+ ssize_t ksu_event_queue_read(struct ksu_event_queue *queue, char __user *buf, size_t count, int file_flags);
+-__poll_t ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait);
++ksu_poll_t ksu_event_queue_poll(struct ksu_event_queue *queue, struct file *file, poll_table *wait);
+ 
+ void ksu_event_queue_close(struct ksu_event_queue *queue);
+ bool ksu_event_queue_has_data(struct ksu_event_queue *queue);
 diff --git a/kernel/infra/file_wrapper.c b/kernel/infra/file_wrapper.c
 index 3d098d6..bc30f1a 100644
 --- a/kernel/infra/file_wrapper.c
@@ -987,6 +1036,19 @@ index 866fb6a..6505604 100644
  #include <linux/gfp.h>
  #include <linux/types.h>
  #include "uapi/sulog.h" // IWYU pragma: keep
+diff --git a/kernel/sulog/fd.c b/kernel/sulog/fd.c
+index 7c8698b..845e8ea 100644
+--- a/kernel/sulog/fd.c
++++ b/kernel/sulog/fd.c
+@@ -19,7 +19,7 @@ static ssize_t ksu_sulog_read(struct file *file, char __user *buf, size_t count,
+     return ksu_event_queue_read(ksu_sulog_get_queue(), buf, count, file->f_flags);
+ }
+ 
+-static __poll_t ksu_sulog_poll(struct file *file, poll_table *wait)
++static ksu_poll_t ksu_sulog_poll(struct file *file, poll_table *wait)
+ {
+     return ksu_event_queue_poll(ksu_sulog_get_queue(), file, wait);
+ }
 diff --git a/kernel/susfs/susfs_fp_hook.c b/kernel/susfs/susfs_fp_hook.c
 index 553b1b1..5c46969 100644
 --- a/kernel/susfs/susfs_fp_hook.c
