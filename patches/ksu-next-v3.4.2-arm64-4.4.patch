@@ -1000,6 +1000,134 @@ index 0000000..4e6b5f6
 +}
 +
 +#endif
+diff --git a/kernel/manager/pkg_observer.c b/kernel/manager/pkg_observer.c
+index 670918f..eb263b0 100644
+--- a/kernel/manager/pkg_observer.c
++++ b/kernel/manager/pkg_observer.c
+@@ -45,7 +45,11 @@ static void ksu_defer_track_throne(void)
+         cb = kzalloc(sizeof(*cb), GFP_KERNEL);
+         if (cb) {
+             cb->func = ksu_track_throne_tw_func;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+             if (!task_work_add(current, cb, TWA_RESUME))
++#else
++            if (!task_work_add(current, cb, true))
++#endif
+                 return;
+             kfree(cb);
+         }
+@@ -54,23 +58,76 @@ static void ksu_defer_track_throne(void)
+     track_throne(false);
+ }
+ 
+-static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask,
+-                                  struct inode *inode, struct inode *dir,
+-                                  const struct qstr *file_name, u32 cookie)
++static int ksu_track_package_list_event(u32 mask, const unsigned char *name,
++                                        size_t name_len)
+ {
+-    if (!file_name)
+-        return 0;
+     if (mask & FS_ISDIR)
+         return 0;
+-    if (file_name->len == 13 && !memcmp(file_name->name, "packages.list", 13)) {
++    if (name && name_len == 13 && !memcmp(name, "packages.list", 13)) {
+         pr_info("packages.list detected: %d\n", mask);
+         ksu_defer_track_throne();
+     }
+     return 0;
+ }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
++static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask,
++                                  struct inode *inode, struct inode *dir,
++                                  const struct qstr *file_name, u32 cookie)
++{
++    return ksu_track_package_list_event(mask,
++                                        file_name ? file_name->name : NULL,
++                                        file_name ? file_name->len : 0);
++}
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 2, 0)
++static int ksu_handle_inode_event(struct fsnotify_group *group,
++                                  struct inode *inode, u32 mask,
++                                  const void *data, int data_type,
++                                  const struct qstr *file_name, u32 cookie,
++                                  struct fsnotify_iter_info *iter_info)
++{
++    return ksu_track_package_list_event(mask,
++                                        file_name ? file_name->name : NULL,
++                                        file_name ? file_name->len : 0);
++}
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
++static int ksu_handle_inode_event(struct fsnotify_group *group,
++                                  struct inode *inode,
++                                  struct fsnotify_mark *inode_mark,
++                                  struct fsnotify_mark *vfsmount_mark,
++                                  u32 mask, const void *data, int data_type,
++                                  const unsigned char *file_name, u32 cookie,
++                                  struct fsnotify_iter_info *iter_info)
++{
++    return ksu_track_package_list_event(mask, file_name,
++                                        file_name ? strlen((const char *)file_name) : 0);
++}
++#else
++static int ksu_handle_inode_event(struct fsnotify_group *group,
++                                  struct inode *inode,
++                                  struct fsnotify_mark *inode_mark,
++                                  struct fsnotify_mark *vfsmount_mark,
++                                  u32 mask, void *data, int data_type,
++                                  const unsigned char *file_name, u32 cookie)
++{
++    return ksu_track_package_list_event(mask, file_name,
++                                        file_name ? strlen((const char *)file_name) : 0);
++}
++#endif
++
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
++static void ksu_free_mark(struct fsnotify_mark *mark)
++{
++    kfree(mark);
++}
++#endif
++
+ static const struct fsnotify_ops ksu_ops = {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+ 	.handle_inode_event = ksu_handle_inode_event,
++#else
++	.handle_event = ksu_handle_inode_event,
++#endif
+ };
+ 
+ static int add_mark_on_inode(struct inode *inode, u32 mask,
+@@ -82,13 +139,27 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
+ 	if (!m)
+ 		return -ENOMEM;
+ 
+-	fsnotify_init_mark(m, g);
+ 	m->mask = mask;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 18, 0)
++	fsnotify_init_mark(m, g);
+ 	if (fsnotify_add_inode_mark(m, inode, 0)) {
+ 		fsnotify_put_mark(m);
+ 		return -EINVAL;
+ 	}
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
++	fsnotify_init_mark(m, g);
++	if (fsnotify_add_mark(m, inode, NULL, 0)) {
++		fsnotify_put_mark(m);
++		return -EINVAL;
++	}
++#else
++	fsnotify_init_mark(m, ksu_free_mark);
++	if (fsnotify_add_mark(m, g, inode, NULL, 0)) {
++		fsnotify_put_mark(m);
++		return -EINVAL;
++	}
++#endif
+ 	*out = m;
+ 	return 0;
+ }
 diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
 index fbb3237..06a4ddd 100644
 --- a/kernel/policy/allowlist.c
