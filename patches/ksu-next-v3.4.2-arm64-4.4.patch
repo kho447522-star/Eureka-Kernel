@@ -10,6 +10,65 @@ index 5945bd1..405f432 100644
  #include "policy/feature.h"
  #include "selinux/selinux.h"
  
+diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
+index 459f99f..f4a1fa4 100644
+--- a/kernel/feature/selinux_hide.c
++++ b/kernel/feature/selinux_hide.c
+@@ -1,3 +1,46 @@
++#include <linux/version.h>
++
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++#include <linux/errno.h>
++#include <linux/printk.h>
++
++#include "feature/selinux_hide.h"
++#include "policy/feature.h"
++
++static int selinux_hide_legacy_get(u64 *value)
++{
++    *value = 0;
++    return 0;
++}
++
++static int selinux_hide_legacy_set(u64 value)
++{
++    return value ? -EOPNOTSUPP : 0;
++}
++
++static const struct ksu_feature_handler selinux_hide_handler = {
++    .feature_id = KSU_FEATURE_SELINUX_HIDE,
++    .name = "selinux_hide",
++    .get_handler = selinux_hide_legacy_get,
++    .set_handler = selinux_hide_legacy_set,
++};
++
++void __init ksu_selinux_hide_init(void)
++{
++    if (ksu_register_feature_handler(&selinux_hide_handler))
++        pr_err("Failed to register unsupported legacy selinux_hide feature\n");
++}
++
++void __exit ksu_selinux_hide_exit(void)
++{
++    ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE);
++}
++
++void ksu_selinux_hide_drop_backup_if_unused(void) {}
++void ksu_selinux_hide_handle_second_stage(void) {}
++void ksu_selinux_hide_handle_post_fs_data(void) {}
++
++#else
+ #include "selinux_hide.h"
+ #include "infra/symbol_resolver.h"
+ #include "linux/jump_label.h"
+@@ -596,6 +639,7 @@ void ksu_selinux_hide_drop_backup_if_unused()
+     }
+     mutex_unlock(&selinux_hide_mutex);
+ }
++#endif
+ 
+ /*
+  * Caveat:  Mutates scontext.
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
 index 6dae885..109e88c 100644
 --- a/kernel/feature/sucompat.c
