@@ -1209,7 +1209,7 @@ index fbb3237..0814ec1 100644
  		pr_warn("save_allow_list add task_work failed\n");
  	}
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
-index 6336a22..eb67e2a 100644
+index 6336a22..44d6977 100644
 --- a/kernel/policy/app_profile.c
 +++ b/kernel/policy/app_profile.c
 @@ -4,8 +4,6 @@
@@ -1255,7 +1255,19 @@ index 6336a22..eb67e2a 100644
          return;
      }
  
-@@ -102,7 +115,9 @@ static void disable_seccomp(void)
+@@ -56,7 +69,11 @@ void setup_groups(struct root_profile *profile, struct cred *cred)
+             put_group_info(group_info);
+             return;
+         }
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0)
+         group_info->gid[i] = kgid;
++#else
++        GROUP_AT(group_info, i) = kgid;
++#endif
+     }
+ 
+     groups_sort(group_info);
+@@ -102,7 +119,9 @@ static void disable_seccomp(void)
  
      current->seccomp.mode = 0;
      current->seccomp.filter = NULL;
