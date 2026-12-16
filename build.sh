@@ -169,14 +169,13 @@ CONFIGURE_SUKISU() {
 	scripts/config --file out/.config \
 		-e KSU \
 		-e KSU_SUSFS \
-		-e KSU_SUSFS_INLINE_HOOK \
+		-e KPROBES \
 		-e DEBUG_KERNEL \
 		-e KALLSYMS \
 		-e KALLSYMS_ALL \
 		-d KSU_SUSFS_PRIORITY_UID_FILTER || return
 	make O=out ARCH=arm64 PLATFORM_VERSION=$AND_VER olddefconfig > /dev/null || return
 	grep -q '^CONFIG_KSU_SUSFS=y$' out/.config || return
-	grep -q '^CONFIG_KSU_SUSFS_INLINE_HOOK=y$' out/.config || return
 	grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config || return
 }
 
@@ -192,7 +191,7 @@ DTB_BUILD() {
 		ARCH=arm64 \
 		PLATFORM_VERSION=$AND_VER \
 		LOCALVERSION="$LOCALVERSION" \
-		REPO_BRANCH=builtin-new \
+		REPO_BRANCH=v3.4.2 \
 		CC=clang \
 		LD_LIBRARY_PATH="$KERNEL_DIR/toolchain/lib:$LD_LIBRARY_PATH" \
 		CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -212,7 +211,7 @@ CLANG_BUILD() {
 		ARCH=arm64 \
 		PLATFORM_VERSION=$AND_VER \
 		LOCALVERSION="$LOCALVERSION" \
-		REPO_BRANCH=builtin-new \
+		REPO_BRANCH=v3.4.2 \
 		LLVM_DIS=llvm-dis AR=llvm-ar NM=llvm-nm LD=ld.lld OBJDUMP=llvm-objdump STRIP=llvm-strip \
 		CC=clang \
 		LD_LIBRARY_PATH="$KERNEL_DIR/toolchain/lib:$LD_LIBRARY_PATH" \
