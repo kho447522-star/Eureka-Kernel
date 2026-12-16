@@ -939,6 +939,21 @@ index 3d0631a..e0a1014 100644
      if (ret) {
          pr_warn("call ksys_unshare failed: %ld\n", ret);
          return;
+diff --git a/kernel/infra/symbol_resolver.c b/kernel/infra/symbol_resolver.c
+index f957669..26635d3 100644
+--- a/kernel/infra/symbol_resolver.c
++++ b/kernel/infra/symbol_resolver.c
+@@ -3,6 +3,10 @@
+ #include <linux/string.h>
+ #include <linux/version.h>
+ 
++#ifndef __nocfi
++#define __nocfi
++#endif
++
+ #include "infra/symbol_resolver.h"
+ 
+ // https://github.com/torvalds/linux/commit/89245600941e4e0f87d77f60ee269b5e61ef4e49
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
 index 0000000..4e6b5f6
