@@ -143,6 +143,18 @@ index 1eaf2cd..4b7c5e3 100644
  }
  
  // Register a handler into the dispatcher's routing table.
+diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
+index 3cccc78..0f3a2b8 100644
+--- a/kernel/hook/setuid_hook.c
++++ b/kernel/hook/setuid_hook.c
+@@ -6,7 +6,6 @@
+ #include <linux/seccomp.h>
+ #include <linux/printk.h>
+ #include <linux/sched.h>
+-#include <linux/sched/signal.h>
+ #include <linux/string.h>
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
 diff --git a/kernel/hook/syscall_event_bridge.c b/kernel/hook/syscall_event_bridge.c
 index 9d2977f..a01b5e0 100644
 --- a/kernel/hook/syscall_event_bridge.c
@@ -236,6 +248,20 @@ index d4921bf..f357905 100644
  typedef long (*ksu_syscall_hook_fn)(int orig_nr, const struct pt_regs *regs);
  
  // --- Dispatcher-based hook API (register/unregister) ---
+diff --git a/kernel/hook/tp_marker.c b/kernel/hook/tp_marker.c
+index 489a0d7..38fb34b 100644
+--- a/kernel/hook/tp_marker.c
++++ b/kernel/hook/tp_marker.c
+@@ -3,8 +3,7 @@
+ #include "linux/cred.h"
+ #include <linux/spinlock.h>
+ #include <linux/version.h>
+-#include <linux/sched/signal.h>
+-#include <linux/sched/task.h>
++#include <linux/sched.h>
+ 
+ #include "policy/allowlist.h"
+ #include "klog.h" // IWYU pragma: keep
 diff --git a/kernel/hook/x86_64/syscall_hook.c b/kernel/hook/x86_64/syscall_hook.c
 index 9c63983..a7ef4b5 100644
 --- a/kernel/hook/x86_64/syscall_hook.c
@@ -282,6 +308,19 @@ index 2851fa5..5984e61 100644
  
  #elif defined(__x86_64__)
  
+diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
+index 3d0631a..896767d 100644
+--- a/kernel/infra/su_mount_ns.c
++++ b/kernel/infra/su_mount_ns.c
+@@ -8,7 +8,7 @@
+ #include <linux/namei.h>
+ #include <linux/proc_ns.h>
+ #include <linux/pid.h>
+-#include <linux/sched/task.h>
++#include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/syscalls.h>
+ #include <linux/task_work.h>
 diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
 index fbb3237..06a4ddd 100644
 --- a/kernel/policy/allowlist.c
@@ -295,6 +334,19 @@ index fbb3237..06a4ddd 100644
  #include <linux/hashtable.h>
  #include <linux/kref.h>
  
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+index 6336a22..db0e276 100644
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -4,8 +4,6 @@
+ #include <linux/capability.h>
+ #include <linux/cred.h>
+ #include <linux/sched.h>
+-#include <linux/sched/user.h>
+-#include <linux/sched/signal.h>
+ #include <linux/seccomp.h>
+ #include <linux/slab.h>
+ #include <linux/thread_info.h>
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
 index e8c6994..692cbda 100644
 --- a/kernel/runtime/ksud_integration.c
@@ -382,6 +434,22 @@ index e8c6994..692cbda 100644
  static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
  {
      unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
+diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
+index 17375e1..fbcd898 100644
+--- a/kernel/sulog/event.c
++++ b/kernel/sulog/event.c
+@@ -2,9 +2,9 @@
+ #include <linux/compat.h>
+ #include <linux/cred.h>
+ #include <linux/gfp.h>
+-#include <linux/minmax.h>
++#include <linux/kernel.h>
+ #include <linux/overflow.h>
+-#include <linux/sched/signal.h>
++#include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/string.h>
+ #include <linux/uaccess.h>
 diff --git a/kernel/sulog/event.h b/kernel/sulog/event.h
 index 866fb6a..6505604 100644
 --- a/kernel/sulog/event.h
