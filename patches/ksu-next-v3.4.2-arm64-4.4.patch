@@ -1828,7 +1828,7 @@ index 50541ee..11744d5 100644
  bool ksu_type(struct policydb *db, const char *name, const char *attr);
 diff --git a/kernel/selinux/sepolicy_legacy.inc b/kernel/selinux/sepolicy_legacy.inc
 new file mode 100644
-index 0000000..39f82bc
+index 0000000..d0d859b
 --- /dev/null
 +++ b/kernel/selinux/sepolicy_legacy.inc
 @@ -0,0 +1,1073 @@
@@ -1838,7 +1838,7 @@ index 0000000..39f82bc
 +#include <linux/version.h>
 +
 +#include "sepolicy.h"
-+#include "../klog.h" // IWYU pragma: keep
++#include "klog.h" // IWYU pragma: keep
 +#include "ss/symtab.h"
 +#include "../kernel_compat.h" // Add check Huawei Device
 +
