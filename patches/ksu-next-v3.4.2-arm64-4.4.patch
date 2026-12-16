@@ -417,7 +417,7 @@ index d4921bf..f357905 100644
  
  // --- Dispatcher-based hook API (register/unregister) ---
 diff --git a/kernel/hook/syscall_hook_manager.c b/kernel/hook/syscall_hook_manager.c
-index cf21fed..bef933e 100644
+index cf21fed..5c95486 100644
 --- a/kernel/hook/syscall_hook_manager.c
 +++ b/kernel/hook/syscall_hook_manager.c
 @@ -8,7 +8,6 @@
@@ -428,6 +428,18 @@ index cf21fed..bef933e 100644
  #include <linux/compat.h>
  
  #include "arch.h"
+@@ -143,7 +142,11 @@ void __init ksu_syscall_hook_manager_init(void)
+     ksu_register_syscall_hook(__NR_faccessat, ksu_hook_faccessat);
+ 
+ #ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    ret = register_trace_sys_enter(ksu_sys_enter_handler, NULL);
++#else
+     ret = register_trace_prio_sys_enter(ksu_sys_enter_handler, NULL, INT_MIN);
++#endif
+ #ifndef CONFIG_KRETPROBES
+     ksu_mark_running_process_locked();
+ #endif
 diff --git a/kernel/hook/tp_marker.c b/kernel/hook/tp_marker.c
 index 489a0d7..38fb34b 100644
 --- a/kernel/hook/tp_marker.c
