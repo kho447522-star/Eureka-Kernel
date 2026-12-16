@@ -1209,7 +1209,7 @@ index fbb3237..0814ec1 100644
  		pr_warn("save_allow_list add task_work failed\n");
  	}
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
-index 6336a22..db0e276 100644
+index 6336a22..eb67e2a 100644
 --- a/kernel/policy/app_profile.c
 +++ b/kernel/policy/app_profile.c
 @@ -4,8 +4,6 @@
@@ -1221,6 +1221,50 @@ index 6336a22..db0e276 100644
  #include <linux/seccomp.h>
  #include <linux/slab.h>
  #include <linux/thread_info.h>
+@@ -21,7 +19,7 @@
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
+ static struct group_info root_groups = { .usage = REFCOUNT_INIT(2) };
+-#else
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0)
+ static struct group_info root_groups = { .usage = ATOMIC_INIT(2) };
+ #endif
+ 
+@@ -34,9 +32,24 @@ void setup_groups(struct root_profile *profile, struct cred *cred)
+ 
+     if (profile->groups_count == 1 && profile->groups[0] == 0) {
+         // setgroup to root and return early.
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0)
+         if (cred->group_info)
+             put_group_info(cred->group_info);
+         cred->group_info = get_group_info(&root_groups);
++#else
++        struct group_info *root_group = groups_alloc(1);
++        kgid_t root_gid = make_kgid(current_user_ns(), 0);
++
++        if (!root_group || !gid_valid(root_gid)) {
++            if (root_group)
++                put_group_info(root_group);
++            pr_warn("Failed to set root group for: %d\n", profile->uid);
++            return;
++        }
++        GROUP_AT(root_group, 0) = root_gid;
++        set_groups(cred, root_group);
++        put_group_info(root_group);
++#endif
+         return;
+     }
+ 
+@@ -102,7 +115,9 @@ static void disable_seccomp(void)
+ 
+     current->seccomp.mode = 0;
+     current->seccomp.filter = NULL;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+     atomic_set(&current->seccomp.filter_count, 0);
++#endif
+     spin_unlock_irq(&current->sighand->siglock);
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
 index e8c6994..2f7bd86 100644
 --- a/kernel/runtime/ksud_integration.c
