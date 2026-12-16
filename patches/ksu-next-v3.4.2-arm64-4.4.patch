@@ -1440,6 +1440,52 @@ index e8c6994..face8b7 100644
  static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
  {
      unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
+diff --git a/kernel/selinux/selinux.c b/kernel/selinux/selinux.c
+index 1a76dbd..7f4444f 100644
+--- a/kernel/selinux/selinux.c
++++ b/kernel/selinux/selinux.c
+@@ -7,6 +7,13 @@
+ #include "ksu.h"
+ #include "infra/symbol_resolver.h"
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++#ifndef selinux_cred
++#define selinux_cred(cred) ((struct task_security_struct *)(cred)->security)
++#endif
++extern int selinux_enforcing;
++#endif
++
+ #ifdef CONFIG_ANDROID
+ #define ksu_security_secid_to_secctx security_secid_to_secctx
+ #define ksu_security_release_secctx security_release_secctx
+@@ -144,12 +151,19 @@ void setup_ksu_cred(void)
+ void setenforce(bool enforce)
+ {
+ #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    selinux_enforcing = enforce;
++#else
+     selinux_state.enforcing = enforce;
+ #endif
++#endif
+ }
+ 
+ bool getenforce(void)
+ {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    return selinux_enforcing;
++#else
+ #ifdef CONFIG_SECURITY_SELINUX_DISABLE
+     if (selinux_state.disabled) {
+         return false;
+@@ -161,6 +175,7 @@ bool getenforce(void)
+ #else
+     return true;
+ #endif
++#endif
+ }
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 14, 0)
 diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
 index 17375e1..638688d 100644
 --- a/kernel/sulog/event.c
