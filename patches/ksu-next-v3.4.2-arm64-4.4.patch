@@ -1,3 +1,110 @@
+diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+index 6dae885..55ccdd6 100644
+--- a/kernel/feature/sucompat.c
++++ b/kernel/feature/sucompat.c
+@@ -1,18 +1,16 @@
+ #include "linux/file.h"
+ #include "linux/fcntl.h"
+ #include "linux/namei.h"
+-#include <linux/compiler_types.h>
++#include <linux/compiler.h>
+ #include <linux/preempt.h>
+ #include <linux/printk.h>
+ #include <linux/mm.h>
+-#include <linux/pgtable.h>
+ #include <linux/uaccess.h>
+ #include <asm/current.h>
+ #include <linux/cred.h>
+ #include <linux/fs.h>
+ #include <linux/types.h>
+ #include <linux/version.h>
+-#include <linux/sched/task_stack.h>
+ #include <linux/ptrace.h>
+ 
+ #include "arch.h"
+@@ -102,7 +100,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+ 
+ 	char path[sizeof(su_path) + 1];
+ 	memset(path, 0, sizeof(path));
+-	strncpy_from_user_nofault(path, *filename_user, sizeof(path));
++	strncpy_from_unsafe_user(path, *filename_user, sizeof(path));
+ 
+ 	if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
+ 		old_cred = override_creds(ksu_cred);
+@@ -111,7 +109,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+ 			pr_info("faccessat su->ksud!\n");
+ 			orig_filename = *filename_user;
+ 			*filename_user = ksud_user_path();
+-			ret = ksu_syscall_table[orig_nr](regs);
++			ret = ksu_call_syscall(orig_nr, regs);
+ 			revert_creds(old_cred);
+ 			*filename_user = orig_filename;
+ 			return ret;
+@@ -121,7 +119,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+ 	}
+ 
+ do_orig_facessat:
+-	return ksu_syscall_table[orig_nr](regs);
++	return ksu_call_syscall(orig_nr, regs);
+ }
+ 
+ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+@@ -138,7 +136,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+ 
+ 	char path[sizeof(su_path) + 1];
+ 	memset(path, 0, sizeof(path));
+-	strncpy_from_user_nofault(path, *filename_user, sizeof(path));
++	strncpy_from_unsafe_user(path, *filename_user, sizeof(path));
+ 
+ 	if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
+ 		old_cred = override_creds(ksu_cred);
+@@ -147,7 +145,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+ 			pr_info("newfstatat su->ksud!\n");
+ 			orig_filename = *filename_user;
+ 			*filename_user = ksud_user_path();
+-			ret = ksu_syscall_table[orig_nr](regs);
++			ret = ksu_call_syscall(orig_nr, regs);
+ 			revert_creds(old_cred);
+ 			*filename_user = orig_filename;
+ 			return ret;
+@@ -157,7 +155,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+ 	}
+ 
+ do_orig_stat:
+-	return ksu_syscall_table[orig_nr](regs);
++	return ksu_call_syscall(orig_nr, regs);
+ }
+ 
+ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+@@ -236,7 +234,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+ 	}
+ 	ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
+ 
+-	ret = ksu_syscall_table[__NR_execveat](regs);
++	ret = ksu_call_syscall(__NR_execveat, regs);
+ 	if (ret < 0) {
+ 		ksu_close_fd(tmp_fd);
+ 		PT_REGS_SYSCALL_PARM1(regs) = orig_regs[0];
+@@ -255,7 +253,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+ 	return ret;
+ 
+ do_orig_execve:
+-	return ksu_syscall_table[orig_nr](regs);
++	return ksu_call_syscall(orig_nr, regs);
+ }
+ 
+ long ksu_handle_execve_sucompat(const char __user **filename_user, int orig_nr, struct pt_regs *regs)
+diff --git a/kernel/feature/sulog.c b/kernel/feature/sulog.c
+index aa8a35a..3fee222 100644
+--- a/kernel/feature/sulog.c
++++ b/kernel/feature/sulog.c
+@@ -1,5 +1,5 @@
+ #include <linux/cache.h>
+-#include <linux/compiler_types.h>
++#include <linux/compiler.h>
+ 
+ #include "feature/sulog.h"
+ #include "klog.h" // IWYU pragma: keep
 diff --git a/kernel/hook/arm64/patch_memory.c b/kernel/hook/arm64/patch_memory.c
 index d58f2e4..389c2b1 100644
 --- a/kernel/hook/arm64/patch_memory.c
@@ -97,3 +204,604 @@ index d58f2e4..389c2b1 100644
  
      clear_fixmap(FIX_TEXT_POKE0);
  
+diff --git a/kernel/hook/arm64/syscall_hook.c b/kernel/hook/arm64/syscall_hook.c
+index 7bd6df0..bb9f194 100644
+--- a/kernel/hook/arm64/syscall_hook.c
++++ b/kernel/hook/arm64/syscall_hook.c
+@@ -4,6 +4,7 @@
+ 
+ #include <linux/kallsyms.h>
+ #include <linux/mutex.h>
++#include <linux/ptrace.h>
+ #include <asm/cacheflush.h>
+ #include "infra/symbol_resolver.h"
+ #include "../patch_memory.h"
+@@ -125,7 +126,11 @@ static int __init ksu_find_ni_syscall_slots(int *out_slots, int max_slots)
+     if (!ksu_syscall_table || max_slots <= 0)
+         return 0;
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook("sys_ni_syscall");
++#else
+     ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook("__arm64_sys_ni_syscall");
++#endif
+ 
+     pr_info("sys_ni_syscall: 0x%lx\n", ni_syscall);
+ 
+@@ -145,8 +150,25 @@ static int __init ksu_find_ni_syscall_slots(int *out_slots, int max_slots)
+ // Unified dispatcher: reads original NR from x8/orig_ax, dispatches to handler.
+ // Validates that syscallno matches our dispatcher slot (i.e. we redirected it),
+ // otherwise it's a spurious call — return -ENOSYS.
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++static long __nocfi ksu_syscall_dispatcher(unsigned long arg0,
++					   unsigned long arg1,
++					   unsigned long arg2,
++					   unsigned long arg3,
++					   unsigned long arg4,
++					   unsigned long arg5)
++{
++	const struct pt_regs *regs = current_pt_regs();
++	(void)arg0;
++	(void)arg1;
++	(void)arg2;
++	(void)arg3;
++	(void)arg4;
++	(void)arg5;
++#else
+ static long __nocfi ksu_syscall_dispatcher(const struct pt_regs *regs)
+ {
++#endif
+     if (regs->syscallno != ksu_dispatcher_nr)
+         return -ENOSYS;
+ 
+diff --git a/kernel/hook/lsm_hook.c b/kernel/hook/lsm_hook.c
+index 002e5a6..d84af66 100644
+--- a/kernel/hook/lsm_hook.c
++++ b/kernel/hook/lsm_hook.c
+@@ -102,7 +102,12 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+     size_t i;
+ #else
+     unsigned long heads_addr;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    struct list_head *head;
++    bool add_hook_list = false;
++#else
+     struct hlist_head *head;
++#endif
+     struct security_hook_list *selected_entry = NULL;
+     void **selected_slot = NULL;
+     void *selected_origin = NULL;
+@@ -288,13 +293,22 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         pr_warn("lookup head size failed");
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    head = (struct list_head *)heads_addr;
++    struct list_head *head_end = (struct list_head *)(heads_addr + heads_size);
++#else
+     head = (struct hlist_head *)heads_addr;
+     struct hlist_head *head_end = (struct hlist_head *)(heads_addr + heads_size);
++#endif
+     pr_info("heads_addr 0x%lx head_offset 0x%lx heads_size %ld hook_offset 0x%lx\n", (unsigned long)heads_addr,
+             hook->head_offset, heads_size, hook->hook_offset);
+ 
+     for (; head < head_end; head++) {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++        list_for_each_entry(entry, head, list) {
++#else
+         hlist_for_each_entry (entry, head, list) {
++#endif
+             void **slot = (void **)((char *)entry + hook->hook_offset);
+             void *current_origin = READ_ONCE(*slot);
+             int j;
+@@ -320,13 +334,21 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         if (selected_entry) {
+             if (hook->offset) {
+                 head += hook->offset;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                if (head < (struct list_head *)heads_addr || head >= head_end) {
++#else
+                 if (head < (struct hlist_head *)heads_addr || head >= head_end) {
++#endif
+                     pr_err("invalid offset\n");
+                     ret = -EINVAL;
+                     goto out_unlock;
+                 }
+                 // just check if already hooked
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                list_for_each_entry(entry, head, list) {
++#else
+                 hlist_for_each_entry (entry, head, list) {
++#endif
+                     void **slot = (void **)((char *)entry + hook->hook_offset);
+                     void *current_origin = READ_ONCE(*slot);
+                     if (current_origin == hook->replacement) {
+@@ -334,23 +356,36 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+                         goto out_unlock;
+                     }
+                 }
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                if (!list_empty(head)) {
++                    selected_entry = list_first_entry(head, struct security_hook_list, list);
++#else
+                 if (head->first) {
+                     selected_entry = hlist_entry(head->first, struct security_hook_list, list);
++#endif
+                     selected_slot = (void **)((char *)selected_entry + hook->hook_offset);
+                     selected_origin = *selected_slot;
+                 } else {
+                     selected_entry = &hook->list;
+                     hook->list.head = head;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                    add_hook_list = true;
++#else
+                     hook->list.list.next = NULL;
+                     hook->list.list.pprev = &head->first;
++#endif
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+                     static const struct lsm_id ksu_lsm_id = { .name = "ksu", .id = 0 };
+                     hook->list.lsmid = &ksu_lsm_id;
+-#else
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+                     hook->list.lsm = "ksu";
+ #endif
+                     *(void **)((char *)selected_entry + hook->hook_offset) = hook->replacement;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                    selected_slot = (void **)((char *)selected_entry + hook->hook_offset);
++#else
+                     selected_slot = (void **)&head->first;
++#endif
+                     selected_origin = NULL;
+                 }
+             }
+@@ -370,6 +405,11 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         goto out_unlock;
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    if (add_hook_list) {
++        list_add_rcu(&hook->list.list, hook->list.head);
++    } else
++#endif
+     if (selected_origin) {
+         pr_info("patch func addr\n");
+         ret = ksu_lsm_hook_patch_slot(selected_slot, hook->replacement);
+@@ -414,6 +454,13 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+     slot = (void **)((char *)hook->entry + hook->hook_offset);
++#elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    if (hook->entry == &hook->list) {
++        list_del_rcu(&hook->list.list);
++        slot = NULL;
++    } else {
++        slot = (void **)((char *)hook->entry + hook->hook_offset);
++    }
+ #else
+     if (hook->entry == &hook->list) {
+         slot = (void **)&hook->list.head->first;
+@@ -423,7 +470,7 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+         pr_info("unhook patch slot\n");
+     }
+ #endif
+-    if (ksu_lsm_hook_patch_slot(slot, hook->original)) {
++    if (slot && ksu_lsm_hook_patch_slot(slot, hook->original)) {
+         pr_err("lsm_hook: failed to restore %s\n", hook->head_name ?: "unknown");
+         mutex_unlock(&ksu_lsm_hook_lock);
+         return;
+diff --git a/kernel/hook/riscv64/syscall_hook.c b/kernel/hook/riscv64/syscall_hook.c
+index 1eaf2cd..4b7c5e3 100644
+--- a/kernel/hook/riscv64/syscall_hook.c
++++ b/kernel/hook/riscv64/syscall_hook.c
+@@ -161,7 +161,7 @@ static long __nocfi ksu_syscall_dispatcher(const struct pt_regs *regs)
+     }
+ 
+     /* A hook may have been removed after sys_enter selected this dispatcher. */
+-    return ksu_syscall_table[orig_nr](regs);
++    return ksu_call_syscall(orig_nr, regs);
+ }
+ 
+ // Register a handler into the dispatcher's routing table.
+diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
+index 3cccc78..0f3a2b8 100644
+--- a/kernel/hook/setuid_hook.c
++++ b/kernel/hook/setuid_hook.c
+@@ -6,7 +6,6 @@
+ #include <linux/seccomp.h>
+ #include <linux/printk.h>
+ #include <linux/sched.h>
+-#include <linux/sched/signal.h>
+ #include <linux/string.h>
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+diff --git a/kernel/hook/syscall_event_bridge.c b/kernel/hook/syscall_event_bridge.c
+index 9d2977f..988c540 100644
+--- a/kernel/hook/syscall_event_bridge.c
++++ b/kernel/hook/syscall_event_bridge.c
+@@ -6,6 +6,7 @@
+ #include <asm/syscall.h>
+ #include <linux/ptrace.h>
+ #include <linux/static_key.h>
++#include <linux/uaccess.h>
+ 
+ #include "arch.h"
+ #include "klog.h" // IWYU pragma: keep
+@@ -51,7 +52,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
+ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
+ {
+     if (!ksu_su_compat_enabled)
+-        return ksu_syscall_table[orig_nr](regs);
++        return ksu_call_syscall(orig_nr, regs);
+ 
+     return ksu_handle_stat_sucompat(orig_nr, (struct pt_regs *)regs);
+ }
+@@ -59,7 +60,7 @@ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
+ long __nocfi ksu_hook_faccessat(int orig_nr, const struct pt_regs *regs)
+ {
+     if (!ksu_su_compat_enabled)
+-        return ksu_syscall_table[orig_nr](regs);
++        return ksu_call_syscall(orig_nr, regs);
+ 
+     return ksu_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
+ }
+@@ -106,7 +107,7 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
+         return ret;
+     }
+ 
+-    ret = ksu_syscall_table[orig_nr](regs);
++    ret = ksu_call_syscall(orig_nr, regs);
+     ksu_sulog_emit_pending(pending_root_execve, ret, GFP_KERNEL);
+     return ret;
+ }
+@@ -124,7 +125,7 @@ long __nocfi ksu_hook_execveat(int orig_nr, const struct pt_regs *regs)
+ long __nocfi ksu_hook_setresuid(int orig_nr, const struct pt_regs *regs)
+ {
+     uid_t old_uid = current_uid().val;
+-    long ret = ksu_syscall_table[orig_nr](regs);
++    long ret = ksu_call_syscall(orig_nr, regs);
+ 
+     if (ret < 0)
+         return ret;
+diff --git a/kernel/hook/syscall_hook.h b/kernel/hook/syscall_hook.h
+index d4921bf..f357905 100644
+--- a/kernel/hook/syscall_hook.h
++++ b/kernel/hook/syscall_hook.h
+@@ -1,22 +1,47 @@
+ #ifndef __KSU_H_KSU_SYSCALL_HOOK
+ #define __KSU_H_KSU_SYSCALL_HOOK
+ #include <asm/syscall.h>
++#include <asm/ptrace.h>
++#include <linux/version.h>
+ 
+ #if defined(__x86_64__)
+ typedef sys_call_ptr_t syscall_fn_t;
+ #elif defined(__riscv)
+ typedef long (*syscall_fn_t)(const struct pt_regs *);
++#elif defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++typedef long (*syscall_fn_t)(unsigned long, unsigned long, unsigned long,
++			     unsigned long, unsigned long, unsigned long);
+ #endif
+ 
+ extern syscall_fn_t *ksu_syscall_table;
+ 
++#if defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++static inline long ksu_call_syscall_fn(syscall_fn_t fn,
++				       const struct pt_regs *regs)
++{
++	return fn(regs->regs[0], regs->regs[1], regs->regs[2],
++		  regs->regs[3], regs->regs[4], regs->regs[5]);
++}
++#else
++static inline long ksu_call_syscall_fn(syscall_fn_t fn,
++				       const struct pt_regs *regs)
++{
++	return fn(regs);
++}
++#endif
++
++static inline long ksu_call_syscall(int nr, const struct pt_regs *regs)
++{
++	return ksu_call_syscall_fn(ksu_syscall_table[nr], regs);
++}
++
+ // Dispatcher slot number in syscall table
+ extern int ksu_dispatcher_nr;
+ 
+ // Syscall hook handler type.
+ // orig_nr: the original syscall number before redirection
+ // regs: the original pt_regs from userspace
+-// Handler is responsible for calling ksu_syscall_table[orig_nr](regs) if needed.
++// Handler is responsible for calling ksu_call_syscall(orig_nr, regs) if needed.
+ typedef long (*ksu_syscall_hook_fn)(int orig_nr, const struct pt_regs *regs);
+ 
+ // --- Dispatcher-based hook API (register/unregister) ---
+diff --git a/kernel/hook/syscall_hook_manager.c b/kernel/hook/syscall_hook_manager.c
+index cf21fed..5c95486 100644
+--- a/kernel/hook/syscall_hook_manager.c
++++ b/kernel/hook/syscall_hook_manager.c
+@@ -8,7 +8,6 @@
+ #include <trace/events/syscalls.h>
+ 
+ #include <linux/version.h>
+-#include <linux/sched/task_stack.h>
+ #include <linux/compat.h>
+ 
+ #include "arch.h"
+@@ -143,7 +142,11 @@ void __init ksu_syscall_hook_manager_init(void)
+     ksu_register_syscall_hook(__NR_faccessat, ksu_hook_faccessat);
+ 
+ #ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    ret = register_trace_sys_enter(ksu_sys_enter_handler, NULL);
++#else
+     ret = register_trace_prio_sys_enter(ksu_sys_enter_handler, NULL, INT_MIN);
++#endif
+ #ifndef CONFIG_KRETPROBES
+     ksu_mark_running_process_locked();
+ #endif
+diff --git a/kernel/hook/tp_marker.c b/kernel/hook/tp_marker.c
+index 489a0d7..38fb34b 100644
+--- a/kernel/hook/tp_marker.c
++++ b/kernel/hook/tp_marker.c
+@@ -3,8 +3,7 @@
+ #include "linux/cred.h"
+ #include <linux/spinlock.h>
+ #include <linux/version.h>
+-#include <linux/sched/signal.h>
+-#include <linux/sched/task.h>
++#include <linux/sched.h>
+ 
+ #include "policy/allowlist.h"
+ #include "klog.h" // IWYU pragma: keep
+diff --git a/kernel/hook/x86_64/syscall_hook.c b/kernel/hook/x86_64/syscall_hook.c
+index 9c63983..a7ef4b5 100644
+--- a/kernel/hook/x86_64/syscall_hook.c
++++ b/kernel/hook/x86_64/syscall_hook.c
+@@ -215,7 +215,7 @@ static char x64_sys_call_patch_orig_insn[14];
+ 
+ static long my_x64_sys_call(const struct pt_regs *regs, unsigned int nr)
+ {
+-    return ksu_syscall_table[nr](regs);
++    return ksu_call_syscall(nr, regs);
+ }
+ 
+ // avd 13-5.15 missing this commit:
+@@ -238,7 +238,7 @@ static __always_inline bool my_do_syscall_x64(struct pt_regs *regs, int nr)
+ 
+     if (likely(unr < NR_syscalls)) {
+         unr = array_index_nospec(unr, NR_syscalls);
+-        regs->ax = ksu_syscall_table[unr](regs);
++        regs->ax = ksu_call_syscall(unr, regs);
+         return true;
+     }
+     return false;
+diff --git a/kernel/include/arch.h b/kernel/include/arch.h
+index 2851fa5..017493c 100644
+--- a/kernel/include/arch.h
++++ b/kernel/include/arch.h
+@@ -3,6 +3,10 @@
+ 
+ #include <linux/version.h>
+ 
++#ifndef __nocfi
++#define __nocfi
++#endif
++
+ #if defined(__aarch64__)
+ 
+ #define __PT_PARM1_REG regs[0]
+@@ -19,12 +23,19 @@
+ #define __PT_IP_REG pc
+ #define __PT_ORIG_SYSCALL_REG regs[8]
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++#define REBOOT_SYMBOL "sys_reboot"
++#define SYS_READ_SYMBOL "sys_read"
++#define SYS_EXECVE_SYMBOL "sys_execve"
++#define SYS_FSTAT_SYMBOL "sys_newfstat"
++#else
+ #define REBOOT_SYMBOL "__arm64_sys_reboot"
+ #define SYS_READ_SYMBOL "__arm64_sys_read"
+ #define SYS_EXECVE_SYMBOL "__arm64_sys_execve"
+ // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/scripts/syscalltbl.sh;l=57;drc=9142be9e6443fd641ca37f820efe00d9cd890eb1
+ // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/scripts/syscall.tbl;l=104;drc=b36d4b6aa88ef039647228b98c59a875e92f8c8e
+ #define SYS_FSTAT_SYMBOL "__arm64_sys_newfstat"
++#endif
+ 
+ #elif defined(__x86_64__)
+ 
+diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
+index 3d0631a..896767d 100644
+--- a/kernel/infra/su_mount_ns.c
++++ b/kernel/infra/su_mount_ns.c
+@@ -8,7 +8,7 @@
+ #include <linux/namei.h>
+ #include <linux/proc_ns.h>
+ #include <linux/pid.h>
+-#include <linux/sched/task.h>
++#include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/syscalls.h>
+ #include <linux/task_work.h>
+diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
+index fbb3237..06a4ddd 100644
+--- a/kernel/policy/allowlist.c
++++ b/kernel/policy/allowlist.c
+@@ -12,7 +12,7 @@
+ #include <linux/printk.h>
+ #include <linux/slab.h>
+ #include <linux/types.h>
+-#include <linux/compiler_types.h>
++#include <linux/compiler.h>
+ #include <linux/hashtable.h>
+ #include <linux/kref.h>
+ 
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+index 6336a22..db0e276 100644
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -4,8 +4,6 @@
+ #include <linux/capability.h>
+ #include <linux/cred.h>
+ #include <linux/sched.h>
+-#include <linux/sched/user.h>
+-#include <linux/sched/signal.h>
+ #include <linux/seccomp.h>
+ #include <linux/slab.h>
+ #include <linux/thread_info.h>
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+index e8c6994..cde5f4e 100644
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -13,6 +13,7 @@
+ #include <linux/input-event-codes.h>
+ #include <linux/kprobes.h>
+ #include <linux/printk.h>
++#include <linux/ptrace.h>
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+ #include <linux/namei.h>
+@@ -136,7 +137,7 @@ static bool check_argv(struct user_arg_ptr argv, int index, const char *expected
+     if (!p || IS_ERR(p))
+         goto fail;
+ 
+-    if (strncpy_from_user_nofault(buf, p, buf_len) <= 0)
++    if (strncpy_from_unsafe_user(buf, p, buf_len) <= 0)
+         goto fail;
+ 
+     buf[buf_len - 1] = '\0';
+@@ -562,19 +563,36 @@ void ksu_execveat_hook_ksud(const struct pt_regs *regs)
+     ksu_execve_hook_ksud_common(filename_user, argv_user);
+ }
+ 
+-static long (*orig_sys_read)(const struct pt_regs *regs);
+-static long ksu_sys_read(const struct pt_regs *regs)
++static syscall_fn_t orig_sys_read;
++static long ksu_sys_read_with_regs(const struct pt_regs *regs)
+ {
+     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
+     char __user **buf_ptr = (char __user **)&PT_REGS_PARM2(regs);
+     size_t *count_ptr = (size_t *)&PT_REGS_PARM3(regs);
+ 
+     ksu_handle_sys_read(fd, buf_ptr, count_ptr);
+-    return orig_sys_read(regs);
++    return ksu_call_syscall_fn(orig_sys_read, regs);
+ }
+ 
+-static long (*orig_sys_fstat)(const struct pt_regs *regs);
+-static long ksu_sys_fstat(const struct pt_regs *regs)
++#if defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++static long ksu_sys_read(unsigned long arg0, unsigned long arg1,
++			 unsigned long arg2, unsigned long arg3,
++			 unsigned long arg4, unsigned long arg5)
++{
++    (void)arg0;
++    (void)arg1;
++    (void)arg2;
++    (void)arg3;
++    (void)arg4;
++    (void)arg5;
++    return ksu_sys_read_with_regs(current_pt_regs());
++}
++#else
++#define ksu_sys_read ksu_sys_read_with_regs
++#endif
++
++static syscall_fn_t orig_sys_fstat;
++static long ksu_sys_fstat_with_regs(const struct pt_regs *regs)
+ {
+     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
+     void __user *statbuf = (void __user *)PT_REGS_PARM2(regs);
+@@ -591,7 +609,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
+         fput(file);
+     }
+ 
+-    ret = orig_sys_fstat(regs);
++    ret = ksu_call_syscall_fn(orig_sys_fstat, regs);
+ 
+     if (is_rc) {
+         void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
+@@ -613,6 +631,23 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
+     return ret;
+ }
+ 
++#if defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++static long ksu_sys_fstat(unsigned long arg0, unsigned long arg1,
++			  unsigned long arg2, unsigned long arg3,
++			  unsigned long arg4, unsigned long arg5)
++{
++    (void)arg0;
++    (void)arg1;
++    (void)arg2;
++    (void)arg3;
++    (void)arg4;
++    (void)arg5;
++    return ksu_sys_fstat_with_regs(current_pt_regs());
++}
++#else
++#define ksu_sys_fstat ksu_sys_fstat_with_regs
++#endif
++
+ static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
+ {
+     unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
+diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
+index 17375e1..79c723e 100644
+--- a/kernel/sulog/event.c
++++ b/kernel/sulog/event.c
+@@ -2,9 +2,9 @@
+ #include <linux/compat.h>
+ #include <linux/cred.h>
+ #include <linux/gfp.h>
+-#include <linux/minmax.h>
++#include <linux/kernel.h>
+ #include <linux/overflow.h>
+-#include <linux/sched/signal.h>
++#include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/string.h>
+ #include <linux/uaccess.h>
+@@ -202,7 +202,7 @@ static __u32 ksu_sulog_copy_filename(const char __user *filename_user, char *dst
+     if (!filename_user)
+         return ksu_sulog_copy_empty_string(dst);
+ 
+-    ret = strncpy_from_user_nofault(dst, (const void __user *)untagged_addr((unsigned long)filename_user), dst_len);
++    ret = strncpy_from_unsafe_user(dst, (const void __user *)untagged_addr((unsigned long)filename_user), dst_len);
+     if (ret <= 0)
+         return ksu_sulog_copy_empty_string(dst);
+ 
+@@ -242,7 +242,7 @@ static __u32 ksu_sulog_flatten_argv(const char __user *const __user *argv_user,
+             return ksu_sulog_copy_empty_string(dst);
+ 
+         copied =
+-            strncpy_from_user_nofault(arg, (const void __user *)untagged_addr((unsigned long)arg_user), sizeof(arg));
++            strncpy_from_unsafe_user(arg, (const void __user *)untagged_addr((unsigned long)arg_user), sizeof(arg));
+         if (copied <= 0)
+             return ksu_sulog_copy_empty_string(dst);
+ 
+diff --git a/kernel/sulog/event.h b/kernel/sulog/event.h
+index 866fb6a..6505604 100644
+--- a/kernel/sulog/event.h
++++ b/kernel/sulog/event.h
+@@ -1,7 +1,7 @@
+ #ifndef __KSU_H_SULOG_EVENT
+ #define __KSU_H_SULOG_EVENT
+ 
+-#include <linux/compiler_types.h>
++#include <linux/compiler.h>
+ #include <linux/gfp.h>
+ #include <linux/types.h>
+ #include "uapi/sulog.h" // IWYU pragma: keep
+diff --git a/kernel/susfs/susfs_fp_hook.c b/kernel/susfs/susfs_fp_hook.c
+index 553b1b1..5c46969 100644
+--- a/kernel/susfs/susfs_fp_hook.c
++++ b/kernel/susfs/susfs_fp_hook.c
+@@ -6,7 +6,7 @@
+  * -------------------------------
+  * sys_call_table[nr] holds a pointer to the kernel's CFI jump-table stub
+  * (__arm64_sys_xxx.cfi_jt), and KernelSU reads that very array when it wants the
+- * original behaviour (ksu_syscall_table[orig_nr](regs), see ksu_hook_faccessat).
++ * original behaviour (ksu_call_syscall(orig_nr, regs), see ksu_hook_faccessat).
+  * Rewriting the instructions of such a wrapper therefore interferes with every
+  * other caller of it - measured on this device as an unrecoverable
+  *
