@@ -155,6 +155,133 @@ index 7bd6df0..bb9f194 100644
      if (regs->syscallno != ksu_dispatcher_nr)
          return -ENOSYS;
  
+diff --git a/kernel/hook/lsm_hook.c b/kernel/hook/lsm_hook.c
+index 002e5a6..4a9b00e 100644
+--- a/kernel/hook/lsm_hook.c
++++ b/kernel/hook/lsm_hook.c
+@@ -102,7 +102,12 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+     size_t i;
+ #else
+     unsigned long heads_addr;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    struct list_head *head;
++    bool add_hook_list = false;
++#else
+     struct hlist_head *head;
++#endif
+     struct security_hook_list *selected_entry = NULL;
+     void **selected_slot = NULL;
+     void *selected_origin = NULL;
+@@ -288,13 +293,22 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         pr_warn("lookup head size failed");
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    head = (struct list_head *)heads_addr;
++    struct list_head *head_end = (struct list_head *)(heads_addr + heads_size);
++#else
+     head = (struct hlist_head *)heads_addr;
+     struct hlist_head *head_end = (struct hlist_head *)(heads_addr + heads_size);
++#endif
+     pr_info("heads_addr 0x%lx head_offset 0x%lx heads_size %ld hook_offset 0x%lx\n", (unsigned long)heads_addr,
+             hook->head_offset, heads_size, hook->hook_offset);
+ 
+     for (; head < head_end; head++) {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++        list_for_each_entry(entry, head, list) {
++#else
+         hlist_for_each_entry (entry, head, list) {
++#endif
+             void **slot = (void **)((char *)entry + hook->hook_offset);
+             void *current_origin = READ_ONCE(*slot);
+             int j;
+@@ -320,13 +334,21 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         if (selected_entry) {
+             if (hook->offset) {
+                 head += hook->offset;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                if (head < (struct list_head *)heads_addr || head >= head_end) {
++#else
+                 if (head < (struct hlist_head *)heads_addr || head >= head_end) {
++#endif
+                     pr_err("invalid offset\n");
+                     ret = -EINVAL;
+                     goto out_unlock;
+                 }
+                 // just check if already hooked
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                list_for_each_entry(entry, head, list) {
++#else
+                 hlist_for_each_entry (entry, head, list) {
++#endif
+                     void **slot = (void **)((char *)entry + hook->hook_offset);
+                     void *current_origin = READ_ONCE(*slot);
+                     if (current_origin == hook->replacement) {
+@@ -334,19 +356,28 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+                         goto out_unlock;
+                     }
+                 }
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                if (!list_empty(head)) {
++                    selected_entry = list_first_entry(head, struct security_hook_list, list);
++#else
+                 if (head->first) {
+                     selected_entry = hlist_entry(head->first, struct security_hook_list, list);
++#endif
+                     selected_slot = (void **)((char *)selected_entry + hook->hook_offset);
+                     selected_origin = *selected_slot;
+                 } else {
+                     selected_entry = &hook->list;
+                     hook->list.head = head;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                    add_hook_list = true;
++#else
+                     hook->list.list.next = NULL;
+                     hook->list.list.pprev = &head->first;
++#endif
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+                     static const struct lsm_id ksu_lsm_id = { .name = "ksu", .id = 0 };
+                     hook->list.lsmid = &ksu_lsm_id;
+-#else
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+                     hook->list.lsm = "ksu";
+ #endif
+                     *(void **)((char *)selected_entry + hook->hook_offset) = hook->replacement;
+@@ -370,6 +401,11 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+         goto out_unlock;
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    if (add_hook_list) {
++        list_add_rcu(&hook->list.list, hook->list.head);
++    } else
++#endif
+     if (selected_origin) {
+         pr_info("patch func addr\n");
+         ret = ksu_lsm_hook_patch_slot(selected_slot, hook->replacement);
+@@ -414,6 +450,13 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+     slot = (void **)((char *)hook->entry + hook->hook_offset);
++#elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    if (hook->entry == &hook->list) {
++        list_del_rcu(&hook->list.list);
++        slot = NULL;
++    } else {
++        slot = (void **)((char *)hook->entry + hook->hook_offset);
++    }
+ #else
+     if (hook->entry == &hook->list) {
+         slot = (void **)&hook->list.head->first;
+@@ -423,7 +466,7 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+         pr_info("unhook patch slot\n");
+     }
+ #endif
+-    if (ksu_lsm_hook_patch_slot(slot, hook->original)) {
++    if (slot && ksu_lsm_hook_patch_slot(slot, hook->original)) {
+         pr_err("lsm_hook: failed to restore %s\n", hook->head_name ?: "unknown");
+         mutex_unlock(&ksu_lsm_hook_lock);
+         return;
 diff --git a/kernel/hook/riscv64/syscall_hook.c b/kernel/hook/riscv64/syscall_hook.c
 index 1eaf2cd..4b7c5e3 100644
 --- a/kernel/hook/riscv64/syscall_hook.c
