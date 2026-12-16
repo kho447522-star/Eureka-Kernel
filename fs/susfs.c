@@ -34,7 +34,7 @@
 #include "fuse/fuse_i.h"
 #include "mount.h"
 #if IS_ENABLED(CONFIG_SDCARD_FS)
-#include "sdcardfs/sdcardfs.h"
+#include "sdcardfs/p/sdcardfs.h"
 #endif
 
 #ifdef SUSFS_KERNEL_READ_NEW
