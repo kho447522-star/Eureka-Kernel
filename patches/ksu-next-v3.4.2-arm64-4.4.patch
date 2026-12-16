@@ -611,10 +611,18 @@ index 2851fa5..017493c 100644
  #elif defined(__x86_64__)
  
 diff --git a/kernel/infra/file_wrapper.c b/kernel/infra/file_wrapper.c
-index 3d098d6..2743bff 100644
+index 3d098d6..bc30f1a 100644
 --- a/kernel/infra/file_wrapper.c
 +++ b/kernel/infra/file_wrapper.c
-@@ -12,6 +12,7 @@
+@@ -4,6 +4,7 @@
+ #include <linux/anon_inodes.h>
+ #include <linux/capability.h>
+ #include <linux/cred.h>
++#include <linux/dcache.h>
+ #include <linux/err.h>
+ #include <linux/file.h>
+ #include <linux/fs.h>
+@@ -12,6 +13,7 @@
  #include <linux/uaccess.h>
  #include <linux/version.h>
  #include <linux/mount.h>
@@ -622,7 +630,7 @@ index 3d098d6..2743bff 100644
  
  #include "objsec.h"
  
-@@ -91,6 +92,7 @@ static ssize_t ksu_wrapper_write_iter(struct kiocb *iocb, struct iov_iter *iovi)
+@@ -91,6 +93,7 @@ static ssize_t ksu_wrapper_write_iter(struct kiocb *iocb, struct iov_iter *iovi)
      return orig->f_op->write_iter(iocb, iovi);
  }
  
@@ -630,7 +638,7 @@ index 3d098d6..2743bff 100644
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
  static int ksu_wrapper_iopoll(struct kiocb *kiocb, struct io_comp_batch *icb,
                                unsigned int v)
-@@ -109,6 +111,7 @@ static int ksu_wrapper_iopoll(struct kiocb *kiocb, bool spin)
+@@ -109,6 +112,7 @@ static int ksu_wrapper_iopoll(struct kiocb *kiocb, bool spin)
      return orig->f_op->iopoll(kiocb, spin);
  }
  #endif
@@ -638,7 +646,7 @@ index 3d098d6..2743bff 100644
  
  #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0)
  static int ksu_wrapper_iterate(struct file *fp, struct dir_context *dc)
-@@ -119,14 +122,20 @@ static int ksu_wrapper_iterate(struct file *fp, struct dir_context *dc)
+@@ -119,14 +123,20 @@ static int ksu_wrapper_iterate(struct file *fp, struct dir_context *dc)
  }
  #endif
  
@@ -659,7 +667,7 @@ index 3d098d6..2743bff 100644
  {
      struct ksu_file_wrapper *data = fp->private_data;
      struct file *orig = data->orig;
-@@ -315,6 +324,7 @@ static void ksu_wrapper_show_fdinfo(struct seq_file *m, struct file *f)
+@@ -315,6 +325,7 @@ static void ksu_wrapper_show_fdinfo(struct seq_file *m, struct file *f)
  }
  
  // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/fs/read_write.c;l=1593-1606;drc=398da7defe218d3e51b0f3bdff75147e28125b60
@@ -667,7 +675,7 @@ index 3d098d6..2743bff 100644
  static ssize_t ksu_wrapper_copy_file_range(struct file *file_in, loff_t pos_in,
                                             struct file *file_out,
                                             loff_t pos_out, size_t len,
-@@ -359,6 +369,7 @@ static int ksu_wrapper_fadvise(struct file *fp, loff_t off1, loff_t off2,
+@@ -359,6 +370,7 @@ static int ksu_wrapper_fadvise(struct file *fp, loff_t off1, loff_t off2,
      }
      return -EINVAL;
  }
@@ -675,7 +683,7 @@ index 3d098d6..2743bff 100644
  
  static void ksu_release_file_wrapper(struct ksu_file_wrapper *data);
  
-@@ -390,12 +401,16 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
+@@ -390,12 +402,16 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
      p->ops.write = fp->f_op->write ? ksu_wrapper_write : NULL;
      p->ops.read_iter = fp->f_op->read_iter ? ksu_wrapper_read_iter : NULL;
      p->ops.write_iter = fp->f_op->write_iter ? ksu_wrapper_write_iter : NULL;
@@ -692,7 +700,7 @@ index 3d098d6..2743bff 100644
      p->ops.poll = fp->f_op->poll ? ksu_wrapper_poll : NULL;
      p->ops.unlocked_ioctl =
          fp->f_op->unlocked_ioctl ? ksu_wrapper_unlocked_ioctl : NULL;
-@@ -404,7 +419,7 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
+@@ -404,7 +420,7 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
      p->ops.mmap = fp->f_op->mmap ? ksu_wrapper_mmap : NULL;
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
      p->ops.fop_flags = fp->f_op->fop_flags;
@@ -701,7 +709,7 @@ index 3d098d6..2743bff 100644
      p->ops.mmap_supported_flags = fp->f_op->mmap_supported_flags;
  #endif
      p->ops.flush = fp->f_op->flush ? ksu_wrapper_flush : NULL;
-@@ -425,11 +440,13 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
+@@ -425,11 +441,13 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
      p->ops.setlease = fp->f_op->setlease ? ksu_wrapper_setlease : NULL;
      p->ops.fallocate = fp->f_op->fallocate ? ksu_wrapper_fallocate : NULL;
      p->ops.show_fdinfo = fp->f_op->show_fdinfo ? ksu_wrapper_show_fdinfo : NULL;
@@ -715,6 +723,88 @@ index 3d098d6..2743bff 100644
  
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
      p->ops.splice_eof = fp->f_op->splice_eof ? ksu_wrapper_splice_eof : NULL;
+@@ -479,8 +497,12 @@ ksu_anon_inode_make_secure_inode(const char *name,
+                                  const struct inode *context_inode)
+ {
+     struct inode *inode;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+     const struct qstr qname = QSTR_INIT(name, strlen(name));
+     int error;
++#else
++    (void)context_inode;
++#endif
+ 
+     if (unlikely(!anon_inode_mnt)) {
+         return ERR_PTR(-ENODEV);
+@@ -490,11 +512,13 @@ ksu_anon_inode_make_secure_inode(const char *name,
+     if (IS_ERR(inode))
+         return inode;
+     inode->i_flags &= ~S_PRIVATE;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+     error = security_inode_init_security_anon(inode, &qname, context_inode);
+     if (error) {
+         iput(inode);
+         return ERR_PTR(error);
+     }
++#endif
+     return inode;
+ }
+ 
+@@ -504,6 +528,10 @@ static struct file *ksu_anon_inode_create_getfile_compat(
+ {
+     struct inode *inode;
+     struct file *file;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++    struct qstr qname = QSTR_INIT(name, strlen(name));
++    struct path path;
++#endif
+ 
+     if (fops->owner && !try_module_get(fops->owner))
+         return ERR_PTR(-ENOENT);
+@@ -514,8 +542,22 @@ static struct file *ksu_anon_inode_create_getfile_compat(
+         goto err;
+     }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+     file = alloc_file_pseudo(inode, anon_inode_mnt, name,
+                              flags & (O_ACCMODE | O_NONBLOCK), fops);
++#else
++    path.dentry = d_alloc_pseudo(anon_inode_mnt->mnt_sb, &qname);
++    if (!path.dentry) {
++        file = ERR_PTR(-ENOMEM);
++        goto err_iput;
++    }
++    path.mnt = mntget(anon_inode_mnt);
++    d_instantiate(path.dentry, inode);
++    file = alloc_file(&path, OPEN_FMODE(flags), fops);
++    if (IS_ERR(file))
++        goto err_path;
++    file->f_flags = flags & (O_ACCMODE | O_NONBLOCK);
++#endif
+     if (IS_ERR(file))
+         goto err_iput;
+ 
+@@ -525,6 +567,11 @@ static struct file *ksu_anon_inode_create_getfile_compat(
+ 
+     return file;
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++err_path:
++    path_put(&path);
++    goto err;
++#endif
+ err_iput:
+     iput(inode);
+ err:
+@@ -580,7 +627,7 @@ int ksu_install_file_wrapper(int fd)
+     struct inode *wrapper_inode = file_inode(wrapper_file);
+     // libc's stdio relies on the fstat() result of the fd to determine its buffer type.
+     wrapper_inode->i_mode = file_inode(orig_file)->i_mode;
+-    struct inode_security_struct *wrapper_sec = selinux_inode(wrapper_inode);
++    struct inode_security_struct *wrapper_sec = wrapper_inode->i_security;
+     // Use ksu_file_sid to bypass SELinux check.
+     // When we call `su` from terminal app, this is useful.
+     if (wrapper_sec) {
 diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
 index 3d0631a..896767d 100644
 --- a/kernel/infra/su_mount_ns.c
