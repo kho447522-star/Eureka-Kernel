@@ -956,10 +956,10 @@ index f957669..26635d3 100644
  // https://github.com/torvalds/linux/commit/89245600941e4e0f87d77f60ee269b5e61ef4e49
 diff --git a/kernel/kernel_compat.h b/kernel/kernel_compat.h
 new file mode 100644
-index 0000000..7f510a7
+index 0000000..2e1b0fa
 --- /dev/null
 +++ b/kernel/kernel_compat.h
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,103 @@
 +#ifndef __KSU_KERNEL_COMPAT_H
 +#define __KSU_KERNEL_COMPAT_H
 +
@@ -988,6 +988,44 @@ index 0000000..7f510a7
 +
 +	if (ret > 0)
 +		*pos += ret;
++	return ret;
++#endif
++}
++
++static inline unsigned long ksu_copy_from_user_nofault(void *dst,
++						       const void __user *src,
++						       unsigned long count)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
++	return copy_from_user_nofault(dst, src, count);
++#else
++	mm_segment_t old_fs = get_fs();
++	unsigned long ret;
++
++	set_fs(USER_DS);
++	pagefault_disable();
++	ret = copy_from_user(dst, src, count);
++	pagefault_enable();
++	set_fs(old_fs);
++	return ret;
++#endif
++}
++
++static inline unsigned long ksu_copy_to_user_nofault(void __user *dst,
++						     const void *src,
++						     unsigned long count)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
++	return copy_to_user_nofault(dst, src, count);
++#else
++	mm_segment_t old_fs = get_fs();
++	unsigned long ret;
++
++	set_fs(USER_DS);
++	pagefault_disable();
++	ret = copy_to_user(dst, src, count);
++	pagefault_enable();
++	set_fs(old_fs);
 +	return ret;
 +#endif
 +}
@@ -1278,7 +1316,7 @@ index 6336a22..44d6977 100644
  
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
-index e8c6994..2f7bd86 100644
+index e8c6994..face8b7 100644
 --- a/kernel/runtime/ksud_integration.c
 +++ b/kernel/runtime/ksud_integration.c
 @@ -13,6 +13,7 @@
@@ -1306,7 +1344,17 @@ index e8c6994..2f7bd86 100644
          goto fail;
  
      buf[buf_len - 1] = '\0';
-@@ -562,19 +564,36 @@ void ksu_execveat_hook_ksud(const struct pt_regs *regs)
+@@ -362,7 +364,8 @@ static ssize_t read_iter_proxy(struct kiocb *iocb, struct iov_iter *to)
+ append_ksu_rc:
+     if (ksu_rc_pos < ksu_rc_len) {
+         // copy_to_iter returns the number of bytes successfully copied
+-        append_count = copy_to_iter(KERNEL_SU_RC + ksu_rc_pos, ksu_rc_len - ksu_rc_pos, to);
++        append_count = copy_to_iter((void *)(KERNEL_SU_RC + ksu_rc_pos),
++                                    ksu_rc_len - ksu_rc_pos, to);
+         if (!append_count) {
+             pr_info("read_iter_proxy: append error, totally appended %ld\n", ksu_rc_pos);
+             return ret;
+@@ -562,19 +565,36 @@ void ksu_execveat_hook_ksud(const struct pt_regs *regs)
      ksu_execve_hook_ksud_common(filename_user, argv_user);
  }
  
@@ -1348,7 +1396,7 @@ index e8c6994..2f7bd86 100644
  {
      unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
      void __user *statbuf = (void __user *)PT_REGS_PARM2(regs);
-@@ -591,7 +610,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
+@@ -591,16 +611,16 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
          fput(file);
      }
  
@@ -1357,7 +1405,18 @@ index e8c6994..2f7bd86 100644
  
      if (is_rc) {
          void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
-@@ -613,6 +632,23 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
+         long size, new_size;
+         size_t extra = ksu_rc_len + module_rc_len;
+-        if (!copy_from_user_nofault(&size, st_size_ptr, sizeof(long))) {
++        if (!ksu_copy_from_user_nofault(&size, st_size_ptr, sizeof(long))) {
+             new_size = size + extra;
+             pr_info("adding rc len: %ld -> %ld (static=%zu module=%zu)", size, new_size, ksu_rc_len, module_rc_len);
+-            if (!copy_to_user_nofault(st_size_ptr, &new_size, sizeof(long))) {
++            if (!ksu_copy_to_user_nofault(st_size_ptr, &new_size, sizeof(long))) {
+                 pr_info("added rc len");
+             } else {
+                 pr_err("add rc len failed: statbuf 0x%lx", (unsigned long)st_size_ptr);
+@@ -613,6 +633,23 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
      return ret;
  }
  
