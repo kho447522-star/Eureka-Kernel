@@ -1,8 +1,8 @@
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
-index 6dae885..c17c906 100644
+index 6dae885..983d9f2 100644
 --- a/kernel/feature/sucompat.c
 +++ b/kernel/feature/sucompat.c
-@@ -1,7 +1,7 @@
+@@ -1,11 +1,10 @@
  #include "linux/file.h"
  #include "linux/fcntl.h"
  #include "linux/namei.h"
@@ -11,7 +11,11 @@ index 6dae885..c17c906 100644
  #include <linux/preempt.h>
  #include <linux/printk.h>
  #include <linux/mm.h>
-@@ -111,7 +111,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+-#include <linux/pgtable.h>
+ #include <linux/uaccess.h>
+ #include <asm/current.h>
+ #include <linux/cred.h>
+@@ -111,7 +110,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
  			pr_info("faccessat su->ksud!\n");
  			orig_filename = *filename_user;
  			*filename_user = ksud_user_path();
@@ -20,7 +24,7 @@ index 6dae885..c17c906 100644
  			revert_creds(old_cred);
  			*filename_user = orig_filename;
  			return ret;
-@@ -121,7 +121,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+@@ -121,7 +120,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
  	}
  
  do_orig_facessat:
@@ -29,7 +33,7 @@ index 6dae885..c17c906 100644
  }
  
  long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
-@@ -147,7 +147,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+@@ -147,7 +146,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
  			pr_info("newfstatat su->ksud!\n");
  			orig_filename = *filename_user;
  			*filename_user = ksud_user_path();
@@ -38,7 +42,7 @@ index 6dae885..c17c906 100644
  			revert_creds(old_cred);
  			*filename_user = orig_filename;
  			return ret;
-@@ -157,7 +157,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+@@ -157,7 +156,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
  	}
  
  do_orig_stat:
@@ -47,7 +51,7 @@ index 6dae885..c17c906 100644
  }
  
  static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
-@@ -236,7 +236,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+@@ -236,7 +235,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
  	}
  	ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
  
@@ -56,7 +60,7 @@ index 6dae885..c17c906 100644
  	if (ret < 0) {
  		ksu_close_fd(tmp_fd);
  		PT_REGS_SYSCALL_PARM1(regs) = orig_regs[0];
-@@ -255,7 +255,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+@@ -255,7 +254,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
  	return ret;
  
  do_orig_execve:
