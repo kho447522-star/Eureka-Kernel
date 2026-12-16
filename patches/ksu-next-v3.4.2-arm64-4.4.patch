@@ -156,7 +156,7 @@ index 7bd6df0..bb9f194 100644
          return -ENOSYS;
  
 diff --git a/kernel/hook/lsm_hook.c b/kernel/hook/lsm_hook.c
-index 002e5a6..4a9b00e 100644
+index 002e5a6..d84af66 100644
 --- a/kernel/hook/lsm_hook.c
 +++ b/kernel/hook/lsm_hook.c
 @@ -102,7 +102,12 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
@@ -217,7 +217,7 @@ index 002e5a6..4a9b00e 100644
                      void **slot = (void **)((char *)entry + hook->hook_offset);
                      void *current_origin = READ_ONCE(*slot);
                      if (current_origin == hook->replacement) {
-@@ -334,19 +356,28 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
+@@ -334,23 +356,36 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
                          goto out_unlock;
                      }
                  }
@@ -247,7 +247,15 @@ index 002e5a6..4a9b00e 100644
                      hook->list.lsm = "ksu";
  #endif
                      *(void **)((char *)selected_entry + hook->hook_offset) = hook->replacement;
-@@ -370,6 +401,11 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++                    selected_slot = (void **)((char *)selected_entry + hook->hook_offset);
++#else
+                     selected_slot = (void **)&head->first;
++#endif
+                     selected_origin = NULL;
+                 }
+             }
+@@ -370,6 +405,11 @@ int ksu_lsm_hook(struct ksu_lsm_hook *hook)
          goto out_unlock;
      }
  
@@ -259,7 +267,7 @@ index 002e5a6..4a9b00e 100644
      if (selected_origin) {
          pr_info("patch func addr\n");
          ret = ksu_lsm_hook_patch_slot(selected_slot, hook->replacement);
-@@ -414,6 +450,13 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+@@ -414,6 +454,13 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
  
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
      slot = (void **)((char *)hook->entry + hook->hook_offset);
@@ -273,7 +281,7 @@ index 002e5a6..4a9b00e 100644
  #else
      if (hook->entry == &hook->list) {
          slot = (void **)&hook->list.head->first;
-@@ -423,7 +466,7 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
+@@ -423,7 +470,7 @@ void ksu_lsm_unhook(struct ksu_lsm_hook *hook)
          pr_info("unhook patch slot\n");
      }
  #endif
