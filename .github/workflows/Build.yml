@@ -75,6 +75,7 @@ jobs:
           git -C KernelSU fetch --depth 1 origin tag v3.4.2
           git -C KernelSU checkout -f v3.4.2
           git -C KernelSU apply ../patches/ksu-next-v3.4.2-susfs-kconfig.patch
+          git -C KernelSU apply ../patches/ksu-next-v3.4.2-arm64-4.4.patch
           echo "Building KernelSU-Next $(git -C KernelSU describe --tags --exact-match)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
