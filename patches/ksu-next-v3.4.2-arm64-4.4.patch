@@ -1440,6 +1440,223 @@ index e8c6994..face8b7 100644
  static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
  {
      unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index 5b5c170..74501ab 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -15,13 +15,16 @@
+ #include "linux/lsm_audit.h" // IWYU pragma: keep
+ #include "xfrm.h"
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
+ struct selinux_policy *backup_sepolicy;
++#endif
+ 
+ #define SELINUX_POLICY_INSTEAD_SELINUX_SS
+ 
+ #define ALL NULL
+ 
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0) || \
++    LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
+ extern int avc_ss_reset(u32 seqno);
+ #else
+ extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
+@@ -29,7 +32,12 @@ extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
+ // reset avc cache table, otherwise the new rules will not take effect if already denied
+ static void reset_avc_cache()
+ {
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    avc_ss_reset(0);
++    selnl_notify_policyload(0);
++    selinux_status_update_policyload(0);
++    selinux_xfrm_notify_policyload();
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
+     avc_ss_reset(0);
+     selnl_notify_policyload(0);
+     selinux_status_update_policyload(0);
+@@ -42,8 +50,82 @@ static void reset_avc_cache()
+     selinux_xfrm_notify_policyload();
+ }
+ 
++static void add_legacy_kernelsu_rules(struct policydb *db)
++{
++    ksu_type(db, KERNEL_SU_DOMAIN, "domain");
++    ksu_permissive(db, KERNEL_SU_DOMAIN);
++    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
++    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "netdomain");
++    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bluetoothdomain");
++    ksu_type(db, KERNEL_SU_FILE, "file_type");
++    ksu_typeattribute(db, KERNEL_SU_FILE, "mlstrustedobject");
++    ksu_allow(db, "domain", KERNEL_SU_FILE, ALL, ALL);
++    ksu_allow(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
++
++    if (db->policyvers >= POLICYDB_VERSION_XPERMS_IOCTL) {
++        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "blk_file", ALL);
++        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "fifo_file", ALL);
++        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "chr_file", ALL);
++        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "file", ALL);
++    }
++
++    ksu_allow(db, "init", KERNEL_SU_DOMAIN, ALL, ALL);
++    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "dir", "search");
++    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "dir", "read");
++    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "file", "open");
++    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "file", "read");
++    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "process", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "process", "sigchld");
++    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "dir", "search");
++    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "read");
++    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "open");
++    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, "file", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fd", "use");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "write");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "read");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "open");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "fifo_file", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "unix_stream_socket", "read");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "unix_stream_socket", "write");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "unix_stream_socket", "connectto");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "unix_stream_socket", "getopt");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "unix_stream_socket", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "memfd_file", "execute");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "memfd_file", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "memfd_file", "map");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "memfd_file", "read");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "memfd_file", "write");
++    ksu_allow(db, "hwservicemanager", KERNEL_SU_DOMAIN, "dir", "search");
++    ksu_allow(db, "hwservicemanager", KERNEL_SU_DOMAIN, "file", "read");
++    ksu_allow(db, "hwservicemanager", KERNEL_SU_DOMAIN, "file", "open");
++    ksu_allow(db, "hwservicemanager", KERNEL_SU_DOMAIN, "process", "getattr");
++    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, "binder", ALL);
++    ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
++    ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
++}
++
+ void apply_kernelsu_rules()
+ {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    struct selinux_policy *pol;
++    int ret;
++
++    pol = ksu_dup_live_sepolicy();
++    if (IS_ERR(pol)) {
++        pr_err("failed to duplicate SELinux policy: %ld\n", PTR_ERR(pol));
++        return;
++    }
++
++    add_legacy_kernelsu_rules(&pol->policydb);
++    ksu_policydb_fixup_len(&pol->policydb, "apply_kernelsu_rules");
++    ret = ksu_publish_sepolicy(pol);
++    ksu_destroy_sepolicy(pol);
++    if (ret) {
++        pr_err("failed to publish KernelSU SELinux rules: %d\n", ret);
++        return;
++    }
++    reset_avc_cache();
++#else
+     struct selinux_policy *pol, *old_pol;
+     struct policydb *db;
+ 
+@@ -171,6 +253,7 @@ void apply_kernelsu_rules()
+     reset_avc_cache();
+ out_unlock:
+     mutex_unlock(&selinux_state.policy_mutex);
++#endif
+ }
+ 
+ #define KSU_SEPOLICY_MAX_BATCH_SIZE (8U * 1024U * 1024U)
+@@ -447,7 +530,10 @@ static int apply_one_sepolicy_cmd(struct policydb *db,
+ 
+ int handle_sepolicy(void __user *user_data, u64 data_len)
+ {
+-    struct selinux_policy *pol, *old_pol;
++    struct selinux_policy *pol;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
++    struct selinux_policy *old_pol;
++#endif
+     struct policydb *db;
+     struct sepol_batch_cursor cursor;
+     u8 *payload;
+@@ -463,7 +549,7 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+         return -E2BIG;
+     }
+ 
+-    payload = kvmalloc((size_t)data_len, GFP_KERNEL);
++    payload = vmalloc((size_t)data_len);
+     if (!payload) {
+         return -ENOMEM;
+     }
+@@ -477,21 +563,31 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+         pr_info("SELinux permissive or disabled when handle policy!\n");
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    pol = ksu_dup_live_sepolicy();
++    if (IS_ERR(pol)) {
++        ret = PTR_ERR(pol);
++        pr_err("ksu_dup_live_sepolicy err: %d\n", ret);
++        goto out_free;
++    }
++#else
+     mutex_lock(&selinux_state.policy_mutex);
+-
+     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
+     if (!old_pol) {
+         pr_warn("SELinux policy is NULL. Skipping ksu_handle_sepolicy.\n");
+         ret = -EINVAL;
+         goto out_unlock;
+     }
++#endif
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
+     pol = ksu_dup_sepolicy(old_pol);
+     if (IS_ERR(pol)) {
+         ret = PTR_ERR(pol);
+         pr_err("ksu_dup_sepolicy err: %d\n", ret);
+         goto out_unlock;
+     }
++#endif
+     db = &pol->policydb;
+ 
+     cursor.cur = payload;
+@@ -540,6 +636,17 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+ 
+     // Return value ignored: the policy is published either way.
+     ksu_policydb_fixup_len(db, "handle_sepolicy");
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++    ret = ksu_publish_sepolicy(pol);
++    if (ret) {
++        pr_err("failed to publish SELinux policy: %d\n", ret);
++        goto out_drop_new_policy;
++    }
++    ksu_destroy_sepolicy(pol);
++    reset_avc_cache();
++    ret = success_cmd_count;
++    goto out_free;
++#else
+     rcu_assign_pointer(selinux_state.policy, pol);
+     synchronize_rcu();
+     ksu_destroy_sepolicy(old_pol);
+@@ -547,13 +654,16 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+     reset_avc_cache();
+     ret = success_cmd_count;
+     goto out_unlock;
++#endif
+ 
+ out_drop_new_policy:
+     ksu_destroy_sepolicy(pol);
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
+ out_unlock:
+     mutex_unlock(&selinux_state.policy_mutex);
++#endif
+ out_free:
+-    kvfree(payload);
++    vfree(payload);
+ 
+     return ret;
+ }
 diff --git a/kernel/selinux/selinux.c b/kernel/selinux/selinux.c
 index 1a76dbd..7f4444f 100644
 --- a/kernel/selinux/selinux.c
@@ -1486,6 +1703,138 @@ index 1a76dbd..7f4444f 100644
  }
  
  #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 14, 0)
+diff --git a/kernel/selinux/sepolicy.c b/kernel/selinux/sepolicy.c
+index 1e8ebb3..46da676 100644
+--- a/kernel/selinux/sepolicy.c
++++ b/kernel/selinux/sepolicy.c
+@@ -1111,3 +1111,103 @@ int ksu_policydb_fixup_len(struct policydb *db, const char *tag)
+     }
+     return ret;
+ }
++
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++#include "ss/avc_ss.h"
++
++extern rwlock_t policy_rwlock;
++
++struct selinux_policy *ksu_dup_live_sepolicy(void)
++{
++    struct selinux_policy *pol;
++    struct policy_file fp;
++    void *data;
++    size_t cap;
++    size_t used;
++    int ret;
++    unsigned int attempt;
++
++    for (attempt = 0; attempt < KSU_SEPOL_SYNC_MAX_TRIES; attempt++) {
++        read_lock(&policy_rwlock);
++        if (!ss_initialized) {
++            read_unlock(&policy_rwlock);
++            return ERR_PTR(-EINVAL);
++        }
++        cap = policydb.len + (size_t)policydb.p_types.nprim *
++                             (sizeof(u32) + sizeof(u64)) +
++              KSU_SEPOL_SYNC_SLACK;
++        read_unlock(&policy_rwlock);
++
++        data = vmalloc(cap);
++        if (!data)
++            return ERR_PTR(-ENOMEM);
++
++        fp.data = data;
++        fp.len = cap;
++        read_lock(&policy_rwlock);
++        ret = policydb_write(&policydb, &fp);
++        used = cap - fp.len;
++        read_unlock(&policy_rwlock);
++        if (ret == -EINVAL) {
++            vfree(data);
++            continue;
++        }
++        if (ret) {
++            vfree(data);
++            return ERR_PTR(ret);
++        }
++
++        pol = kzalloc(sizeof(*pol), GFP_KERNEL);
++        if (!pol) {
++            vfree(data);
++            return ERR_PTR(-ENOMEM);
++        }
++
++        fp.len = used;
++        ret = policydb_read(&pol->policydb, &fp);
++        vfree(data);
++        if (ret) {
++            kfree(pol);
++            return ERR_PTR(ret);
++        }
++        pol->policydb.len = used;
++        return pol;
++    }
++
++    return ERR_PTR(-EINVAL);
++}
++
++int ksu_publish_sepolicy(struct selinux_policy *pol)
++{
++    struct policy_file fp;
++    void *data;
++    size_t cap = pol->policydb.len + KSU_SEPOL_SYNC_SLACK;
++    size_t used;
++    int ret;
++    unsigned int attempt;
++
++    for (attempt = 0; attempt < KSU_SEPOL_SYNC_MAX_TRIES; attempt++) {
++        data = vmalloc(cap);
++        if (!data)
++            return -ENOMEM;
++
++        fp.data = data;
++        fp.len = cap;
++        ret = policydb_write(&pol->policydb, &fp);
++        used = cap - fp.len;
++        if (!ret) {
++            ret = security_load_policy(data, used);
++            vfree(data);
++            return ret;
++        }
++        vfree(data);
++        if (ret != -EINVAL)
++            return ret;
++        cap *= 2;
++        if (cap > KSU_SEPOL_SYNC_MAX_BUF)
++            break;
++    }
++
++    return -E2BIG;
++}
++#endif
+diff --git a/kernel/selinux/sepolicy.h b/kernel/selinux/sepolicy.h
+index 50541ee..11d4476 100644
+--- a/kernel/selinux/sepolicy.h
++++ b/kernel/selinux/sepolicy.h
+@@ -2,9 +2,19 @@
+ #define __KSU_H_SEPOLICY
+ 
+ #include <linux/types.h>
++#include <linux/version.h>
+ 
+ #include "ss/policydb.h"
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
++struct selinux_policy {
++    struct policydb policydb;
++};
++
++struct selinux_policy *ksu_dup_live_sepolicy(void);
++int ksu_publish_sepolicy(struct selinux_policy *pol);
++#endif
++
+ struct selinux_policy *ksu_dup_sepolicy(struct selinux_policy *old_pol);
+ 
+ int ksu_policydb_fixup_len(struct policydb *db, const char *tag);
 diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
 index 17375e1..638688d 100644
 --- a/kernel/sulog/event.c
