@@ -1027,6 +1027,10 @@ static int ea8076_setalpm(struct lcd_info *lcd, int mode)
 		lcd->bd->props.brightness, lcd->current_alpm.value, lcd->alpm.value);
 
 	switch (mode) {
+	case AOD_HLPM_OFF:
+		dsim_write_set(lcd, LCD_SEQ_HLPM_OFF, ARRAY_SIZE(LCD_SEQ_HLPM_OFF));
+		msleep(34);
+		break;
 	case AOD_HLPM_02_NIT:
 		dsim_write_set(lcd, LCD_SEQ_HLPM_02_NIT, ARRAY_SIZE(LCD_SEQ_HLPM_02_NIT));
 		break;

@@ -1,7 +1,7 @@
-name: Build Eureka kernel - clang 18 + SukiSU-Nova
+name: Build Eureka kernel - KernelSU-Next v3.4.2 + SUSFS v2.4.0
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: 
     inputs:
       branch:
         description: "Branch to build (leave as is)"
@@ -25,6 +25,14 @@ on:
           - a40
         required: true
         default: all
+      android_range:
+        description: "Android compatibility range for each kernel ZIP"
+        type: choice
+        options:
+          - android-11-13
+          - android-13-17
+        required: true
+        default: android-11-13
 
 jobs:
   build:
@@ -34,11 +42,11 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.device == 'all' && '["a10","a20","a20e","a30","a30s","a40"]' || format('["{0}"]', inputs.device)) }}
+        android_version: ${{ fromJSON(inputs.android_range == 'android-11-13' && '["13"]' || '["17"]') }}
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4
         with:
-          repository: kho447522-star/Eureka-Kernel
           ref: ${{ github.event.inputs.branch }}
           submodules: recursive
           fetch-depth: 1
@@ -62,26 +70,31 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Configure SukiSU-Nova for Linux 4.4
+      - name: Configure KernelSU-Next SUSFS for Linux 4.4
         run: |
-          git -C KernelSU fetch --depth 1 origin builtin-new:refs/remotes/origin/builtin-new
-          git -C KernelSU checkout -B builtin-new origin/builtin-new
-          echo "Building SukiSU-Nova commit $(git -C KernelSU rev-parse --short HEAD)"
+          git -C KernelSU fetch --depth 1 origin tag v3.4.2
+          git -C KernelSU checkout -f v3.4.2
+          git -C KernelSU apply ../patches/ksu-next-v3.4.2-susfs-kconfig.patch
+          git -C KernelSU apply ../patches/ksu-next-v3.4.2-arm64-4.4.patch
+          echo "Building KernelSU-Next $(git -C KernelSU describe --tags --exact-match)"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
           grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
           if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
-            echo "Building without SukiSU-Nova"
+            echo "Building without KernelSU"
           else
-            grep -q 'config KSU_TAMPER_SYSCALL_TABLE' KernelSU/kernel/Kconfig
-            echo "Building SukiSU-Nova with the Linux 4.4 syscall-table hook"
+            grep -q 'config KSU_SUSFS' KernelSU/kernel/Kconfig
+            grep -q '#define SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
+            echo "Building KernelSU-Next v3.4.2 with SUSFS v2.4.0"
           fi
 
       - name: Build the kernel
         env:
           TARGET: ${{ matrix.target }}
           NO_KSU: ${{ inputs.no_ksu }}
+          PLATFORM_VERSION: ${{ matrix.android_version }}
+          ANDROID_RANGE: ${{ inputs.android_range }}
         run: |
           set -euxo pipefail
           export ARCH=arm64
@@ -89,7 +102,18 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
-          export LOCALVERSION=
+          case "$ANDROID_RANGE" in
+            android-11-13)
+              KERNEL_ANDROID_SUFFIX="Android-11-12-13"
+              ZIP_ANDROID_SUFFIX="Android-11-13"
+              ;;
+            android-13-17)
+              KERNEL_ANDROID_SUFFIX="Android-17"
+              ZIP_ANDROID_SUFFIX="Android-13-17"
+              ;;
+            *) echo "Unsupported Android range: $ANDROID_RANGE" >&2; exit 1 ;;
+          esac
+          export LOCALVERSION="-$KERNEL_ANDROID_SUFFIX"
           export KERNEL_LOCALVERSION_NO_BRANCH=1
           export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/toolchain/bin:$PATH"
@@ -104,37 +128,33 @@ jobs:
             *) echo "Unsupported device target: $TARGET" >&2; exit 1 ;;
           esac
 
-          make O=out ARCH=arm64 "$DEFCONFIG"
+          make O=out ARCH=arm64 PLATFORM_VERSION="$PLATFORM_VERSION" "$DEFCONFIG"
           if [ "$NO_KSU" = "true" ]; then
             scripts/config --file out/.config \
               -d KSU \
-              -d KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_HACK_ARM64_BRANCH_LINK \
               -d KSU_SUSFS \
-              -d KPM
+              -d KSU_SUSFS_PRIORITY_UID_FILTER
           else
             scripts/config --file out/.config \
               -e KSU \
-              -e KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_HACK_ARM64_BRANCH_LINK \
-              -d KSU_SUSFS \
-              -d KPM
+              -e KSU_SUSFS \
+              -e KPROBES \
+              -e DEBUG_KERNEL \
+              -e KALLSYMS \
+              -e KALLSYMS_ALL \
+              -d KSU_SUSFS_PRIORITY_UID_FILTER
           fi
-          make O=out ARCH=arm64 olddefconfig
+          make O=out ARCH=arm64 PLATFORM_VERSION="$PLATFORM_VERSION" olddefconfig
           grep -q '^CONFIG_KSU=y$' out/.config || [ "$NO_KSU" = "true" ]
           if [ "$NO_KSU" != "true" ]; then
-            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config
-            if grep -q '^CONFIG_KPM=y$' out/.config; then
-              echo "KPM must remain disabled in this build" >&2
-              exit 1
-            fi
-          fi
-          if grep -q '^CONFIG_KSU_SUSFS.*=y$' out/.config; then
-            echo "SUSFS must remain disabled in this build" >&2
-            exit 1
+            grep -q '^CONFIG_KSU_SUSFS=y$' out/.config
+            grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config
           fi
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
+            PLATFORM_VERSION="$PLATFORM_VERSION" \
+            LOCALVERSION="$LOCALVERSION" \
+            REPO_BRANCH=v3.4.2 \
             LLVM=1 LLVM_IAS=1 \
             AR=llvm-ar NM=llvm-nm LD=ld.lld OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CC=clang \
@@ -147,13 +167,14 @@ jobs:
           test -f out/arch/arm64/boot/dtbo.img
           test -f out/arch/arm64/boot/dtb.img
           cat out/include/generated/utsrelease.h
-          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-Android-17"' out/include/generated/utsrelease.h
+          EXPECTED_RELEASE="4.4.302-p6-NguyenKhanhHau-${KERNEL_ANDROID_SUFFIX}"
+          grep -Fq "#define UTS_RELEASE \"${EXPECTED_RELEASE}\"" out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb.img
           cd AnyKernel3
-          KSU_SUFFIX=Android-17
-          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX=no-KSU; fi
+          KSU_SUFFIX="KSU-Next-v3.4.2-SUSFS-v2.4.0-${ZIP_ANDROID_SUFFIX}"
+          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX="no-KSU-${ZIP_ANDROID_SUFFIX}"; fi
           zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
       - name: Show the kernel version that was built
@@ -166,7 +187,7 @@ jobs:
       - name: Upload the flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: Eureka-${{ matrix.target }}-kernel-zip
+          name: Eureka-${{ matrix.target }}-${{ inputs.android_range }}-${{ inputs.no_ksu && 'no-KSU' || 'KSU-Next-v3.4.2-SUSFS-v2.4.0' }}-kernel-zip
           path: Eureka_*.zip
           if-no-files-found: error
           retention-days: 30
